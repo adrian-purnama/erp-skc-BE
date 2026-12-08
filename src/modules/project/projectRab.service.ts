@@ -56,6 +56,7 @@ import {
   assertLabourProcess,
   collectSourceLines,
   computeLineTotal,
+  evenTrackShares,
   isLabourLine,
   labourExecutor,
   labourRole,
@@ -588,9 +589,10 @@ export class ProjectRabService {
         l.shopDrawingItemId !== undefined &&
         String(l.shopDrawingItemId) === drawingId,
     );
+    const role = input.role ?? "making";
     const nextSeq =
       siblings
-        .filter((l) => labourRole(l) === "making")
+        .filter((l) => labourRole(l) === role)
         .reduce((max, l) => Math.max(max, l.sequence ?? 0), 0) + 1;
     const labourLine: ProjectRabLine = {
       key,
@@ -601,7 +603,7 @@ export class ProjectRabService {
       addedAt: now,
       addedBy: userOid,
       shopDrawingItemId: new Types.ObjectId(input.shopDrawingItemId),
-      role: "making",
+      role,
       // Subcon / outsource drawings usually hand labour to a vendor; editable after.
       executor:
         (drawingItem.makeType ?? "inhouse") === "inhouse" ? "inhouse" : "vendor",
@@ -611,10 +613,12 @@ export class ProjectRabService {
       labourLine.unitPrice = input.unitPrice;
     }
 
-    return this.persistLines(projectId, doc, change, [
-      ...working,
-      labourLine,
-    ]);
+    return this.persistLines(
+      projectId,
+      doc,
+      change,
+      evenTrackShares([...working, labourLine], drawingId, role),
+    );
   }
 
   /**
@@ -701,6 +705,7 @@ export class ProjectRabService {
         if (seq == null) return l;
         return { ...l, sequence: seq };
       });
+      lines = evenTrackShares(lines, drawingId, labourRole(line));
     }
     return this.persistLines(projectId, doc, change, lines);
   }

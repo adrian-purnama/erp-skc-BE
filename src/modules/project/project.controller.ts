@@ -17,6 +17,7 @@ import {
 } from "../../validation/projectDocument";
 import {
   parseCreateShopDrawingItemDto,
+  parseImportBoqExcelDto,
   parseRenameShopDrawingItemDto,
 } from "../../validation/projectShopDrawing";
 import { parseUpsertShopDrawingBoqDto } from "../../validation/projectShopDrawingBoq";
@@ -33,6 +34,7 @@ import {
   parseSaveProjectScheduleDto,
   parseSCurvePeriod,
 } from "../../validation/projectSchedule";
+import { projectBoqExcelService } from "./projectBoqExcel.service";
 import { projectCalendarService } from "./projectCalendar.service";
 import { projectScheduleService } from "./projectSchedule.service";
 import { projectDocumentService } from "./projectDocument.service";
@@ -280,6 +282,45 @@ export class ProjectController {
         );
       },
       201,
+    );
+  };
+
+  downloadBoqExcelTemplate = async (req: Request, res: Response) => {
+    try {
+      const { buffer, filename } = await projectBoqExcelService.template(
+        parseRouteId(req.params.id),
+      );
+      res.setHeader(
+        "Content-Type",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="${filename.replace(/"/g, "")}"`,
+      );
+      return res.send(buffer);
+    } catch (error) {
+      return fail(res, error, "Failed to build BOQ template");
+    }
+  };
+
+  previewBoqExcel = async (req: Request, res: Response) => {
+    return handle(res, "Failed to read BOQ Excel", "BOQ Excel read", () =>
+      projectBoqExcelService.preview(parseRouteId(req.params.id)),
+    );
+  };
+
+  importBoqExcel = async (req: Request, res: Response) => {
+    return handle(
+      res,
+      "Failed to import BOQ Excel",
+      "Shop Drawing items imported",
+      () =>
+        projectBoqExcelService.importItems(
+          parseRouteId(req.params.id),
+          parseImportBoqExcelDto(req.body),
+          req.user ? String(req.user._id) : undefined,
+        ),
     );
   };
 

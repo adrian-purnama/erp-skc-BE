@@ -4,6 +4,8 @@ import {
   aggregateBoqLinesToRab,
   assertLabourProcess,
   computeLineTotal,
+  evenShares,
+  evenTrackShares,
   mergeRabPricing,
   rabLineKey,
   rabQtyWaste,
@@ -352,5 +354,55 @@ describe("assertLabourProcess", () => {
       () => assertLabourProcess([making("a", 1), { ...install, weightPercent: null }]),
       /needs a sequence and weight/,
     );
+  });
+});
+
+describe("evenShares", () => {
+  it("splits 100 into whole numbers, remainder first", () => {
+    assert.deepEqual(evenShares(1), [100]);
+    assert.deepEqual(evenShares(2), [50, 50]);
+    assert.deepEqual(evenShares(3), [34, 33, 33]);
+    assert.deepEqual(evenShares(0), []);
+    for (const n of [1, 3, 6, 7, 11]) {
+      assert.equal(evenShares(n).reduce((a, b) => a + b, 0), 100);
+    }
+  });
+});
+
+describe("evenTrackShares", () => {
+  const line = (
+    key: string,
+    drawing: string,
+    role: "making" | "install",
+    sequence: number,
+  ) => ({
+    key,
+    origin: "labour",
+    role,
+    sequence,
+    shopDrawingItemId: drawing,
+    weightPercent: 90 as number | undefined,
+  });
+
+  it("re-shares only the given drawing's track, in sequence order", () => {
+    const out = evenTrackShares(
+      [
+        line("b", "d1", "making", 2),
+        line("a", "d1", "making", 1),
+        line("c", "d1", "making", 3),
+        line("i", "d1", "install", 1),
+        line("x", "d2", "making", 1),
+        { key: "m", origin: "lock", weightPercent: undefined },
+      ],
+      "d1",
+      "making",
+    );
+    const share = new Map(out.map((l) => [l.key, l.weightPercent]));
+    assert.equal(share.get("a"), 34);
+    assert.equal(share.get("b"), 33);
+    assert.equal(share.get("c"), 33);
+    assert.equal(share.get("i"), 90);
+    assert.equal(share.get("x"), 90);
+    assert.equal(share.get("m"), undefined);
   });
 });

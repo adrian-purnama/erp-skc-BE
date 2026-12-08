@@ -21,6 +21,8 @@ export type AddProjectRabLabourLineInDto = {
   itemUomId: string;
   totalQty: string;
   unitPrice?: string | null;
+  /** Which track the new line joins; defaults to making (last step). */
+  role?: ProjectRabLabourRole;
 };
 
 /**

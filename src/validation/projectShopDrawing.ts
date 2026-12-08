@@ -143,3 +143,14 @@ export function assertShopDrawingFile(file: {
 }): void {
   assertUploadFile(file);
 }
+
+/** `{ codes: string[] }` for importing items from the BOQ Excel. */
+export function parseImportBoqExcelDto(body: unknown): { codes: string[] } {
+  if (!body || typeof body !== "object") throw new Error("Invalid body");
+  const raw = (body as { codes?: unknown }).codes;
+  if (!Array.isArray(raw) || raw.length === 0) {
+    throw new Error("codes must be a non-empty list");
+  }
+  const codes = raw.map((c) => parseShopDrawingItemCode(c));
+  return { codes: [...new Set(codes)] };
+}

@@ -81,12 +81,17 @@ export function parseAddProjectRabLabourLineDto(
   } else {
     throw new Error("unitPrice must be a string or null");
   }
+  if (row.role !== undefined && !isOneOf(PROJECT_RAB_LABOUR_ROLES, row.role)) {
+    throw new Error("role must be making or install");
+  }
+  const role = row.role;
   return {
     shopDrawingItemId: row.shopDrawingItemId,
     itemId: row.itemId,
     itemUomId: row.itemUomId,
     totalQty,
     ...(unitPrice !== undefined ? { unitPrice } : {}),
+    ...(role !== undefined ? { role } : {}),
   };
 }
 

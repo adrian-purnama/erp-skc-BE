@@ -122,6 +122,46 @@ export function labourRole(line: { role?: ProjectRabLabourRole | null }): Projec
   return line.role ?? "making";
 }
 
+/** n whole-number shares totalling 100; earlier steps take the remainder (34, 33, 33). */
+export function evenShares(n: number): number[] {
+  if (n <= 0) return [];
+  const base = Math.floor(100 / n);
+  const extra = 100 - base * n;
+  return Array.from({ length: n }, (_, i) => base + (i < extra ? 1 : 0));
+}
+
+/**
+ * Give one drawing's labour track (making or install) an even split of 100%,
+ * in sequence order. Used when a step is added or removed, so the shares stay
+ * valid by default; people can then override them.
+ */
+export function evenTrackShares<
+  T extends {
+    key: string;
+    origin?: string | null;
+    role?: ProjectRabLabourRole | null;
+    sequence?: number | null;
+    shopDrawingItemId?: unknown;
+    weightPercent?: number | null;
+  },
+>(lines: T[], drawingId: string, role: ProjectRabLabourRole): T[] {
+  const track = lines
+    .filter(
+      (l) =>
+        isLabourLine(l) &&
+        labourRole(l) === role &&
+        l.shopDrawingItemId != null &&
+        String(l.shopDrawingItemId) === drawingId,
+    )
+    .sort((a, b) => (a.sequence ?? 9999) - (b.sequence ?? 9999));
+  const shares = evenShares(track.length);
+  const shareByKey = new Map(track.map((l, i) => [l.key, shares[i]!]));
+  return lines.map((l) => {
+    const share = shareByKey.get(l.key);
+    return share === undefined ? l : { ...l, weightPercent: share };
+  });
+}
+
 export function labourExecutor(line: {
   executor?: ProjectRabLabourExecutor | null;
 }): ProjectRabLabourExecutor {

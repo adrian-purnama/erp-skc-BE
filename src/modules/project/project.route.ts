@@ -337,6 +337,27 @@ router.post(
 );
 
 router.get(
+  "/:id/boq-excel/template",
+  requireUser,
+  requirePermission({ key: "project.view" }),
+  projectController.downloadBoqExcelTemplate,
+);
+
+router.get(
+  "/:id/boq-excel/preview",
+  requireUser,
+  requirePermission({ key: "project.view" }),
+  projectController.previewBoqExcel,
+);
+
+router.post(
+  "/:id/boq-excel/import",
+  requireUser,
+  requirePermission({ key: "project.manage" }),
+  projectController.importBoqExcel,
+);
+
+router.get(
   "/:id/shop-drawing",
   requireUser,
   requirePermission({ key: "project.view" }),

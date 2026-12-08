@@ -1,8 +1,13 @@
 import { Types } from "mongoose";
-import { findFile, openDownload } from "../../core/gridfs";
+import { findFile, openDownload, readFileBuffer } from "../../core/gridfs";
 import { ProjectRepo } from "../../models/project.model";
 
 const BUCKET = "project";
+
+/** Whole project file blob in memory (small files only, e.g. a BOQ Excel). */
+export function readProjectBlob(gridFsId: Types.ObjectId): Promise<Buffer> {
+  return readFileBuffer(BUCKET, gridFsId);
+}
 
 /** Display name of a shop drawing item: `{code}-{name}`, or the name alone. */
 export function shopDrawingItemLabel(item: {
