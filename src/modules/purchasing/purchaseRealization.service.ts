@@ -449,6 +449,9 @@ export class PurchaseRealizationService {
   async void(id: string, reason: string, actor: PoActor): Promise<RealizationOutDto> {
     const doc = await requireRealization(id);
     if (doc.status !== "posted") throw new Error("Only a posted realization can be voided");
+    if (doc.handoverId) {
+      throw new Error(`This vendor fee receipt came from handover ${doc.handoverNumber ?? ""}: void the handover instead`);
+    }
     const order = await PurchaseOrderRepo.model
       .findById(doc.purchaseOrderId)
       .select({ status: 1 })

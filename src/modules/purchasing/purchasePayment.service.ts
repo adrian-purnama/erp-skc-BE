@@ -131,6 +131,20 @@ function assertOwner(doc: LeanPayment, actor: PoActor): void {
   }
 }
 
+/** Why this user may not mark the payment paid (they asked for it or receive it), or null. */
+function paysOwnPayment(
+  doc: Pick<LeanPayment, "createdBy" | "kind" | "payeeUserId">,
+  userId: string,
+): string | null {
+  if (String(doc.createdBy) === userId) {
+    return "You requested this payment, so someone else in finance must mark it paid";
+  }
+  if (doc.kind === "reimburse" && String(doc.payeeUserId) === userId) {
+    return "This payment pays you back, so someone else in finance must mark it paid";
+  }
+  return null;
+}
+
 function assertEditable(doc: LeanPayment): void {
   if (doc.status !== "draft" && doc.status !== "rejected") {
     throw new Error("Only a draft or rejected payment can be changed");
@@ -699,6 +713,8 @@ export class PurchasePaymentService {
   async pay(id: string, input: PayPurchasePaymentInDto, actor: PoActor): Promise<PurchasePaymentOutDto> {
     const doc = await requirePayment(id);
     if (doc.status !== "approved") throw new Error("Only an approved payment can be paid");
+    const paysOwn = paysOwnPayment(doc, actor.userId);
+    if (paysOwn) throw new Error(paysOwn);
     if (doc.proofs.length === 0) throw new Error("Add the transfer slip or receipt before marking it paid");
     if (input.paidDate > jakartaYmdString()) throw new Error("paidDate cannot be in the future");
     await withTx(async () => {
@@ -788,6 +804,7 @@ export class PurchasePaymentService {
       return {
         ...approvalOut(d, d.status === "pending_approval"),
         viewerIsOwner: actor !== undefined && (actor.superAdmin || String(d.createdBy) === actor.userId),
+        viewerPayBlock: actor !== undefined ? paysOwnPayment(d, actor.userId) : null,
         id: String(d._id),
         number: d.number,
         kind: d.kind,

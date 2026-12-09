@@ -229,9 +229,12 @@ export function assertHandoverChecklist(checklist: ProductionHandoverCheck[]): v
   if (unchecked.length > 0) {
     throw new Error(`Check every row first (still open: ${unchecked.map((c) => c.label).join(", ")})`);
   }
-  const unexplained = checklist.filter((c) => c.result === "not_ok" && !c.note.trim());
-  if (unexplained.length > 0) {
-    throw new Error(`Add a note to each row marked not OK (${unexplained.map((c) => c.label).join(", ")})`);
+  const failed = checklist.filter((c) => c.result === "not_ok");
+  if (failed.length > 0) {
+    throw new Error(
+      `Not OK: ${failed.map((c) => c.label).join(", ")}. Have the vendor fix it first, ` +
+        "or accept only the good units in this handover and record the rest later",
+    );
   }
 }
 

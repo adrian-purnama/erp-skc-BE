@@ -93,11 +93,15 @@ async function feeKeyByPoLine(orderId: Types.ObjectId): Promise<Map<string, stri
 async function receivedFees(
   orderId: Types.ObjectId,
   exceptRealizationId?: string,
+  exceptRealizationIds: readonly string[] = [],
 ): Promise<Map<string, Decimal>> {
   const keyByPoLine = await feeKeyByPoLine(orderId);
   const sums = new Map<string, Decimal>();
   if (keyByPoLine.size === 0) return sums;
-  const realized = await realizedQtyByPoLine([...keyByPoLine.keys()], { exceptRealizationId });
+  const realized = await realizedQtyByPoLine([...keyByPoLine.keys()], {
+    exceptRealizationId,
+    exceptRealizationIds,
+  });
   for (const [poLineId, qty] of realized) {
     const key = keyByPoLine.get(poLineId)!;
     sums.set(key, (sums.get(key) ?? new Decimal(0)).plus(qty.toUs).plus(qty.toVendor));
@@ -125,12 +129,19 @@ export async function vendorFeesOut(order: LeanOrder): Promise<ProductionVendorF
   }));
 }
 
-/** Voiding a handover would leave fee received past the new handed-over share. */
-export async function assertFeeCoveredAfterVoid(order: LeanOrder, doneAfter: string): Promise<void> {
+/**
+ * Voiding a handover would leave fee received past the new handed-over share.
+ * `exceptRealizationIds`: the handover's own fee receipts, voided with it.
+ */
+export async function assertFeeCoveredAfterVoid(
+  order: LeanOrder,
+  doneAfter: string,
+  exceptRealizationIds: readonly string[] = [],
+): Promise<void> {
   const fees = await feeLines(order);
   if (fees.length === 0) return;
   const [received, meta] = await Promise.all([
-    receivedFees(order._id),
+    receivedFees(order._id, undefined, exceptRealizationIds),
     loadItemMeta(fees.map((f) => f.materialItemId)),
   ]);
   for (const f of fees) {
@@ -248,6 +259,54 @@ export async function approvedFeeOrders(
   return pos
     .filter((p) => p.lines.some((l) => labour.has(l.materialItemId)))
     .map((p) => ({ _id: new Types.ObjectId(p.id), number: p.number, vendorId: new Types.ObjectId(p.vendorId) }));
+}
+
+/** Refuses a handover on a vendor SPK whose vendor fee has no approved PO yet. */
+export async function assertFeeOrdered(order: LeanOrder): Promise<void> {
+  if ((await feeLines(order)).length === 0) return;
+  if ((await approvedFeeOrders(order._id)).length > 0) return;
+  throw new Error(
+    "Order the vendor fee first: this SPK has no approved vendor fee PO, so there is no vendor to hand over",
+  );
+}
+
+/**
+ * Fee qty a handover of `handoverQty` units receives, spread over the SPK's
+ * approved fee PO lines (oldest approval first, up to what each has left).
+ * Rounded down to 4 decimals; the last handover receives the remainder.
+ */
+export async function handoverFeePlan(
+  order: LeanOrder,
+  handoverQty: string,
+): Promise<Array<{ purchaseOrderId: string; poLineId: string; qty: string }>> {
+  const fees = await feeLines(order);
+  if (fees.length === 0) return [];
+  const pos = await listSpkPurchaseOrders(String(order._id), { approvedOnly: true, sort: "firstApproved" });
+  const poLines = pos.flatMap((po) =>
+    po.lines.map((l) => ({ poId: po.id, line: l, key: feeKey(l.materialItemId, l.itemUomId) })),
+  );
+  const [realized, received, done] = await Promise.all([
+    realizedQtyByPoLine(poLines.map((x) => x.line.id)),
+    receivedFees(order._id),
+    doneOnOrder(order._id),
+  ]);
+  const doneAfter = formatDecimal(new Decimal(done).plus(handoverQty));
+  const out: Array<{ purchaseOrderId: string; poLineId: string; qty: string }> = [];
+  for (const f of fees) {
+    let need = feeReceivableQty(f.qty, order.qty, doneAfter)
+      .minus(received.get(f.key) ?? new Decimal(0))
+      .toDecimalPlaces(4, Decimal.ROUND_DOWN);
+    for (const x of poLines.filter((p) => p.key === f.key)) {
+      if (need.lte(0)) break;
+      const r = realized.get(x.line.id);
+      const room = new Decimal(x.line.qty).minus(r ? new Decimal(r.toUs).plus(r.toVendor) : 0);
+      if (room.lte(0)) continue;
+      const take = Decimal.min(need, room);
+      out.push({ purchaseOrderId: x.poId, poLineId: x.line.id, qty: formatDecimal(take) });
+      need = need.minus(take);
+    }
+  }
+  return out;
 }
 
 /** Per SPK material: posted receipts that arrived at us, and those the supplier sent straight to the vendor. */

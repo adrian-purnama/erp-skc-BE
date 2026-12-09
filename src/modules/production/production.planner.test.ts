@@ -436,11 +436,22 @@ describe("planFeeLines", () => {
 });
 
 describe("assertHandoverChecklist", () => {
-  it("accepts every row checked, with notes on not OK rows", () => {
+  it("accepts every row checked OK", () => {
     assertHandoverChecklist([
       { label: "Dimensions", result: "ok", note: "" },
-      { label: "Finishing", result: "not_ok", note: "Scratch on one panel, vendor fixes on site" },
+      { label: "Finishing", result: "ok", note: "Touched up on site" },
     ]);
+  });
+
+  it("refuses a not OK row, even with a note", () => {
+    assert.throws(
+      () =>
+        assertHandoverChecklist([
+          { label: "Dimensions", result: "ok", note: "" },
+          { label: "Finishing", result: "not_ok", note: "Scratch on one panel, vendor fixes on site" },
+        ]),
+      /Not OK: Finishing\. Have the vendor fix it first/,
+    );
   });
 
   it("refuses an empty checklist", () => {
@@ -454,12 +465,6 @@ describe("assertHandoverChecklist", () => {
     );
   });
 
-  it("refuses not OK without a note", () => {
-    assert.throws(
-      () => assertHandoverChecklist([{ label: "Finishing", result: "not_ok", note: " " }]),
-      /note to each row marked not OK \(Finishing\)/,
-    );
-  });
 });
 
 describe("feeReceivableQty", () => {

@@ -96,6 +96,11 @@ function storedEstimates(doc: LeanOrder): PurchaseCharge[] {
   );
 }
 
+/** The PO estimates tax (PPN), even at 0%. */
+function hasTaxEstimate(doc: LeanOrder): boolean {
+  return storedEstimates(doc).some((c) => c.category === "tax");
+}
+
 /** Estimate rows priced on the current goods total, per category and in total. */
 export function estimatesOf(doc: LeanOrder) {
   const priced = priceStoredCharges(doc.total, storedEstimates(doc));
@@ -745,7 +750,7 @@ export class PurchaseOrderService {
       return out;
     });
     if (input.submit) {
-      for (const orderId of ids) await this.submit(orderId, actor);
+      for (const orderId of ids) await this.submit(orderId, actor, { confirmNoTax: input.confirmNoTax });
     }
     const [mainId, ...otherIds] = ids;
     const others = await PurchaseOrderRepo.model
@@ -767,14 +772,28 @@ export class PurchaseOrderService {
     await purgeQuotations(doc._id);
   }
 
-  /** Send for approval; lines are checked again against the SPPs. */
-  async submit(id: string, actor: PoActor): Promise<PurchaseOrderOutDto> {
+  /**
+   * Send for approval; lines are checked again against the SPPs. Without a
+   * tax (PPN) estimate the sender must confirm the vendor charges no PPN, so
+   * approvers never sign a total that silently leaves the tax out.
+   */
+  async submit(
+    id: string,
+    actor: PoActor,
+    opts: { confirmNoTax?: boolean } = {},
+  ): Promise<PurchaseOrderOutDto> {
     const userId = actor.userId;
     const doc = await requireOrder(id);
     assertOwner(doc, actor);
     if (doc.status !== "draft") throw new Error("Only a draft PO can be sent for approval");
     if (!doc.approver1Id || !doc.approver2Id) {
       throw new Error("Pick the level 1 and level 2 approver before sending");
+    }
+    const taxed = hasTaxEstimate(doc);
+    if (!taxed && !opts.confirmNoTax) {
+      throw new Error(
+        `${doc.number} has no PPN estimate: add PPN under estimates, or confirm the vendor charges no PPN`,
+      );
     }
     await withTx(async () => {
       await this.checkedFields(
@@ -800,6 +819,7 @@ export class PurchaseOrderService {
         ...CLEAR_APPROVAL,
         status: "pending_approval",
         approvalLevel: 1,
+        noTaxConfirmed: !taxed,
         submittedAt: new Date(),
         submittedBy: new Types.ObjectId(userId),
       });
@@ -1381,6 +1401,8 @@ export class PurchaseOrderService {
         vendorName: vendorName.get(String(d.vendorId)) ?? "Unknown vendor",
         total: d.total,
         estimatedTotal: estimatesOf(d).total,
+        taxEstimated: hasTaxEstimate(d),
+        noTaxConfirmed: d.noTaxConfirmed ?? false,
         lineCount: d.lines.length,
         overBudgetCount,
         requestId: requestOf(d),

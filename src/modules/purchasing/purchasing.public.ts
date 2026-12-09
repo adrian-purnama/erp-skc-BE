@@ -114,7 +114,7 @@ export async function listSpkPurchaseOrders(
  */
 export async function realizedQtyByPoLine(
   poLineIds: readonly string[],
-  opts: { postedOnly?: boolean; exceptRealizationId?: string } = {},
+  opts: { postedOnly?: boolean; exceptRealizationId?: string; exceptRealizationIds?: readonly string[] } = {},
 ): Promise<Map<string, RealizedQtyDto>> {
   const out = new Map<string, RealizedQtyDto>();
   const ids = toObjectIds(poLineIds);
@@ -123,7 +123,8 @@ export async function realizedQtyByPoLine(
     "lines.poLineId": { $in: ids },
     status: { $in: opts.postedOnly ? ["posted"] : LIVE_REALIZATION_STATUSES },
   };
-  if (opts.exceptRealizationId) filter._id = { $ne: new Types.ObjectId(opts.exceptRealizationId) };
+  const except = toObjectIds([opts.exceptRealizationId, ...(opts.exceptRealizationIds ?? [])]);
+  if (except.length > 0) filter._id = { $nin: except };
   const docs = await PurchaseRealizationRepo.model
     .find(filter)
     .select({ lines: 1, deliveredTo: 1 })

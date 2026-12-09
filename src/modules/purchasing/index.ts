@@ -11,6 +11,13 @@ export {
 } from "./purchasing.ports";
 export { purchasingForProject } from "./purchasing.forProject";
 export {
+  assertHandoverFeeReceiptsVoidable,
+  handoverFeeReceiptIds,
+  postHandoverFeeReceipts,
+  voidHandoverFeeReceipts,
+  type HandoverFeeFileDto,
+} from "./handoverFeeReceipt";
+export {
   countLivePurchasesForSpks,
   getPurchaseOrderLines,
   getPurchaseOrderNumbers,

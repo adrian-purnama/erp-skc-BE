@@ -1,7 +1,7 @@
 import Decimal from "decimal.js";
 import { Types } from "mongoose";
 import { withTx } from "../../core/audit/context";
-import { deleteFileIfExists, findFile, openDownload, uploadFile } from "../../core/gridfs";
+import { deleteFileIfExists, findFile, openDownload, readFileBuffer, uploadFile } from "../../core/gridfs";
 import { logger } from "../../core/logger";
 import type {
   ProductionOrderOutDto,
@@ -33,9 +33,21 @@ import {
 import { productionService } from "./production.service";
 import { companyLetterhead, loadCompanyLogo } from "../appConfig";
 import { buildHandoverPdf } from "./productionHandover.pdf";
-import { assertFeeCoveredAfterVoid, doneOnOrder, hasVendorFee } from "./vendorWork";
+import {
+  assertFeeCoveredAfterVoid,
+  assertFeeOrdered,
+  doneOnOrder,
+  handoverFeePlan,
+  hasVendorFee,
+} from "./vendorWork";
 import { getUserRef } from "../auth";
 import { getShopDrawingItemRef } from "../project";
+import {
+  assertHandoverFeeReceiptsVoidable,
+  handoverFeeReceiptIds,
+  postHandoverFeeReceipts,
+  voidHandoverFeeReceipts,
+} from "../purchasing";
 
 /** Handover proof files; kept apart from project files (Shrink DB only cleans `project`). */
 export const PRODUCTION_BUCKET = "production";
@@ -115,6 +127,7 @@ export class ProductionHandoverService {
     userId: string,
   ): Promise<ProductionOrderOutDto> {
     const order = await requireVendorOrder(orderId);
+    await assertFeeOrdered(order);
     const fields = await checkedFields(order, input);
     await ProductionHandoverRepo.create({
       ...fields,
@@ -231,11 +244,15 @@ export class ProductionHandoverService {
     };
   }
 
-  /** Accept the units: the checklist must be complete and at least one proof file added. */
+  /**
+   * Accept the units: every check OK, at least one proof file, and an approved
+   * vendor fee PO. Also posts the vendor fee receipt for the units handed over.
+   */
   async post(id: string, userId: string): Promise<ProductionOrderOutDto> {
     const doc = await requireHandover(id);
     requireDraft(doc);
     const order = await requireVendorOrder(doc.productionOrderId);
+    await assertFeeOrdered(order);
     assertHandoverChecklist(doc.checklist);
     if (doc.photos.length === 0) {
       throw new Error("Add at least one file (signed handover, surat jalan or photo) before posting");
@@ -243,6 +260,19 @@ export class ProductionHandoverService {
     if (doc.handoverDate > jakartaYmdString()) {
       throw new Error("handoverDate cannot be in the future");
     }
+    const feeLines = await handoverFeePlan(order, doc.qty);
+    const files =
+      feeLines.length === 0
+        ? []
+        : await Promise.all(
+            doc.photos.map(async (p) => ({
+              buffer: await readFileBuffer(PRODUCTION_BUCKET, p.gridFsId),
+              filename: p.originalFilename,
+              contentType: p.contentType,
+              sizeBytes: p.sizeBytes,
+            })),
+          );
+    let reportId: Types.ObjectId | null = null;
     await withTx(async () => {
       await assertOrderReportRoom(order, doc.qty, await doneOnOrder(order._id));
       const report = await ProductionReportRepo.create({
@@ -268,6 +298,7 @@ export class ProductionHandoverService {
         },
       );
       if (!updated) throw new Error("Handover is no longer a draft");
+      reportId = report._id;
       if (order.status === "released") {
         await ProductionOrderRepo.findOneAndUpdate(
           { _id: order._id, status: "released" },
@@ -275,8 +306,44 @@ export class ProductionHandoverService {
         );
       }
     });
+    if (feeLines.length > 0) {
+      try {
+        await postHandoverFeeReceipts({
+          handoverId: id,
+          handoverNumber: doc.number,
+          userId,
+          date: doc.handoverDate,
+          deliveryNoteNumber: doc.deliveryNoteNumber ?? "",
+          receivedByUserId: doc.receivedByUserId ? String(doc.receivedByUserId) : null,
+          receivedByName: doc.receivedByName ?? "",
+          files,
+          lines: feeLines,
+        });
+      } catch (error) {
+        await this.unpost(doc, order, reportId);
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(`Handover not posted: the vendor fee receipt failed (${message})`);
+      }
+    }
     await notifyHandoverPosted({ handoverId: id, actorUserId: userId });
     return productionService.getOrder(String(order._id));
+  }
+
+  /** Back to draft after its fee receipt failed: drop the report, restore the SPK status. */
+  private async unpost(doc: LeanHandover, order: LeanOrder, reportId: Types.ObjectId | null): Promise<void> {
+    await withTx(async () => {
+      if (reportId) await ProductionReportRepo.deleteOne({ _id: reportId });
+      await ProductionHandoverRepo.findOneAndUpdate(
+        { _id: doc._id, status: "posted" },
+        { $set: { status: "draft", postedAt: null, postedBy: null, productionReportId: null } },
+      );
+      if (order.status === "released") {
+        await ProductionOrderRepo.findOneAndUpdate(
+          { _id: order._id, status: "in_progress" },
+          { $set: { status: "released" } },
+        );
+      }
+    });
   }
 
   /** Undo a posted handover and its report; refused while the vendor fee already relies on it. */
@@ -285,8 +352,11 @@ export class ProductionHandoverService {
     if (doc.status !== "posted") throw new Error("Only a posted handover can be voided");
     const order = await requireVendorOrder(doc.productionOrderId);
     const doneAfter = formatDecimal(new Decimal(await doneOnOrder(order._id)).minus(doc.qty));
-    await assertFeeCoveredAfterVoid(order, doneAfter);
+    // Its own fee receipts are voided with it; other fee receipts must still be covered.
+    await assertHandoverFeeReceiptsVoidable(id);
+    await assertFeeCoveredAfterVoid(order, doneAfter, await handoverFeeReceiptIds(id));
     await assertOrderVoidRoom(order, doc.qty);
+    await voidHandoverFeeReceipts(id, reason, userId);
     const now = new Date();
     const by = new Types.ObjectId(userId);
     await withTx(async () => {

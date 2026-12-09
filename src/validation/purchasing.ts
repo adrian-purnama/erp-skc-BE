@@ -158,6 +158,7 @@ export function parseSavePurchaseOrdersDto(body: unknown): SavePurchaseOrdersInD
       vendorId: parseObjectId(asRecord(raw).vendorId, `lines[${i}].vendorId`),
     })),
     submit: row.submit === true,
+    confirmNoTax: row.confirmNoTax === true,
   };
 }
 

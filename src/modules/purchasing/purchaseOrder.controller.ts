@@ -182,7 +182,9 @@ export class PurchaseOrderController {
 
   submit = async (req: Request, res: Response) => {
     return handle(res, "Failed to send PO for approval", "PO sent for approval", async () =>
-      purchaseOrderService.submit(parseRouteId(req.params.id), await actor(req)),
+      purchaseOrderService.submit(parseRouteId(req.params.id), await actor(req), {
+        confirmNoTax: (req.body as { confirmNoTax?: unknown } | undefined)?.confirmNoTax === true,
+      }),
     );
   };
 

@@ -163,7 +163,7 @@ describe("realizedQtyByPoLine", () => {
     assert.deepEqual(filters[0], {
       "lines.poLineId": { $in: [oid(LINE_A)] },
       status: { $in: ["posted"] },
-      _id: { $ne: oid(PO) },
+      _id: { $nin: [oid(PO)] },
     });
   });
 

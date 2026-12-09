@@ -67,6 +67,9 @@ export interface PurchaseRealizationInterface {
   invoiceId?: Types.ObjectId | null;
   /** `vendor`: the supplier delivered straight to a subcon SPK's vendor (arrived and at the vendor). */
   deliveredTo?: "us" | "vendor";
+  /** Vendor fee receipt posted by a production handover (BAST); voided only with it. */
+  handoverId?: Types.ObjectId | null;
+  handoverNumber?: string;
   comments: string;
   lines: PurchaseRealizationLine[];
   charges: PurchaseRealizationCharge[];
@@ -138,6 +141,8 @@ const purchaseRealizationSchema = new Schema<PurchaseRealizationInterface>(
     deliveryNoteNumber: { type: String, trim: true, default: "" },
     invoiceId: { type: Schema.Types.ObjectId, ref: "VendorInvoice", default: null, index: true },
     deliveredTo: { type: String, enum: ["us", "vendor"], default: "us" },
+    handoverId: { type: Schema.Types.ObjectId, ref: "ProductionHandover", default: null, index: true },
+    handoverNumber: { type: String, trim: true, default: "" },
     comments: { type: String, trim: true, default: "" },
     lines: { type: [lineSchema], default: [] },
     charges: { type: [purchaseChargeSchema], default: [] },

@@ -109,6 +109,8 @@ export interface PurchaseOrderInterface {
     delivery?: string | null;
     other?: string | null;
   } | null;
+  /** Sent for approval with no tax estimate: the sender confirmed the vendor charges no PPN. */
+  noTaxConfirmed?: boolean;
   submittedAt?: Date | null;
   submittedBy?: Types.ObjectId | null;
   /** Level 1 approval; level 2 is approvedAt / approvedBy below. */
@@ -188,6 +190,7 @@ const purchaseOrderSchema = new Schema<PurchaseOrderInterface>(
     approvalLevel: { type: Number, enum: [1, 2, null], default: null },
     quotations: { type: [quotationSchema], default: [] },
     estimatedCharges: { type: [purchaseChargeSchema], default: [] },
+    noTaxConfirmed: { type: Boolean, default: false },
     estimates: {
       type: new Schema(
         {

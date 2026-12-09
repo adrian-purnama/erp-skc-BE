@@ -267,6 +267,8 @@ export type SavePurchaseOrdersInDto = Omit<
   lines: VendorPurchaseOrderLineInDto[];
   /** Send every resulting PO for approval right after saving. */
   submit: boolean;
+  /** With `submit`: the sender confirms the vendor charges no PPN (needed when no tax is estimated). */
+  confirmNoTax: boolean;
 };
 
 export type SavePurchaseOrdersOutDto = {
@@ -310,6 +312,10 @@ export type PurchaseOrderSummaryOutDto = {
   total: string;
   /** Goods + estimated tax / delivery / other (= total when nothing is estimated). */
   estimatedTotal: string;
+  /** A tax (PPN) estimate row is on the PO, even at 0%. */
+  taxEstimated: boolean;
+  /** Sent without a tax estimate: the sender confirmed the vendor charges no PPN. */
+  noTaxConfirmed: boolean;
   lineCount: number;
   overBudgetCount: number;
   requestId: string;
@@ -830,6 +836,8 @@ export type PaymentProofOutDto = {
 export type PurchasePaymentOutDto = PaymentApprovalOutDto & {
   /** The signed-in user made this request (may edit, send, cancel). */
   viewerIsOwner: boolean;
+  /** Why the signed-in user may not mark it paid (they requested it or are its payee), or null. */
+  viewerPayBlock: string | null;
   id: string;
   number: string;
   kind: PurchasePaymentKindDto;
