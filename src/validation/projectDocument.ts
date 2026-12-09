@@ -1,7 +1,11 @@
+import { Types } from "mongoose";
+import type { SaveProjectDocumentPlanDto } from "../dto/projectDocument.dto";
 import {
   PROJECT_DOCUMENT_KINDS,
   type ProjectDocumentKind,
 } from "../models/projectDocument.model";
+import { asRecord } from "./asRecord";
+import { parseYmdDate } from "./itemMaster";
 import { assertUploadFile, parseFileKind } from "./uploadFile";
 
 export const PROJECT_DOCUMENT_MAX_BYTES = 20 * 1024 * 1024;
@@ -41,4 +45,33 @@ export function parseRenameProjectFileDto(body: unknown): {
     );
   }
   return { originalFilename };
+}
+
+/** Empty means "no PIC". */
+export function parseOptionalPicUserId(raw: unknown): string | null {
+  if (raw === undefined || raw === null || raw === "") return null;
+  if (typeof raw !== "string" || !Types.ObjectId.isValid(raw)) {
+    throw new Error("picUserId must be a user id");
+  }
+  return raw;
+}
+
+function optionalYmd(raw: unknown, field: string): string | null {
+  if (raw === undefined || raw === null || raw === "") return null;
+  return parseYmdDate(raw, field);
+}
+
+/** All optional; when both dates are set, finish is on or after start. */
+export function parseSaveProjectDocumentPlanDto(body: unknown): SaveProjectDocumentPlanDto {
+  const row = asRecord(body);
+  const plannedStart = optionalYmd(row.plannedStart, "plannedStart");
+  const plannedFinish = optionalYmd(row.plannedFinish, "plannedFinish");
+  if (plannedStart && plannedFinish && plannedFinish < plannedStart) {
+    throw new Error("Plan end is before plan start");
+  }
+  return {
+    picUserId: parseOptionalPicUserId(row.picUserId),
+    plannedStart,
+    plannedFinish,
+  };
 }

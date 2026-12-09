@@ -13,6 +13,8 @@ export interface ProjectCalendarEventInterface {
   notes?: string;
   startAt: Date;
   endAt?: Date | null;
+  /** Optional person in charge. */
+  picUserId?: Types.ObjectId | null;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -48,6 +50,12 @@ const projectCalendarEventSchema = new Schema<ProjectCalendarEventInterface>(
     endAt: {
       type: Date,
       default: null,
+    },
+    picUserId: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+      index: true,
     },
   },
   { timestamps: true },

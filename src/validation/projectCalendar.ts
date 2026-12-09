@@ -7,6 +7,7 @@ import {
   type ProjectCalendarEventType,
 } from "../models/projectCalendarEvent.model";
 import { asRecord } from "./asRecord";
+import { parseOptionalPicUserId } from "./projectDocument";
 
 function parseType(raw: unknown): ProjectCalendarEventType {
   if (
@@ -67,6 +68,7 @@ export function parseCreateProjectCalendarEventDto(
     notes,
     startAt: startAt.toISOString(),
     endAt: endAt ? endAt.toISOString() : null,
+    picUserId: parseOptionalPicUserId(row.picUserId),
   };
 }
 
@@ -102,7 +104,12 @@ export function parseUpdateProjectCalendarEventDto(
     }
   }
 
+  if (row.picUserId !== undefined) {
+    out.picUserId = parseOptionalPicUserId(row.picUserId);
+  }
+
   if (
+    out.picUserId === undefined &&
     out.type === undefined &&
     out.title === undefined &&
     out.notes === undefined &&

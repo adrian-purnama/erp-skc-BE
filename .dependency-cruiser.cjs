@@ -21,7 +21,7 @@ const LAYERS = [
   ["project"],
   ["quotation", "purchasing"],
   ["production"],
-  ["admin"],
+  ["admin", "workspace"],
 ];
 
 // What each module owns until models/, dto/ and validation/ move into the
@@ -30,7 +30,7 @@ const LAYERS = [
 const OWNERS = {
   project: {
     models: [
-      "project", "projectCalendarEvent", "projectDocument", "projectLooseFile",
+      "project", "projectCalendarEvent", "projectDocument", "projectDocumentPlan", "projectLooseFile",
       "projectProductionFile", "projectRab", "projectRabChange", "projectSchedule",
       "projectShopDrawingBoq", "projectShopDrawingDocument", "projectShopDrawingItem",
     ],
@@ -65,6 +65,7 @@ const OWNERS = {
   otp: { models: ["otp"], flat: ["sendOtp"] },
   auth: { models: [], flat: ["auth", "login", "register", "profile", "resetPassword"] },
   admin: { models: ["shrinkRun"], flat: ["adminUser", "audit", "dashboardMetrics", "role", "shrinkDb"] },
+  workspace: { models: [], flat: ["workspace"] },
 };
 
 // Identity and access are platform (ADR-0001 rule 9).

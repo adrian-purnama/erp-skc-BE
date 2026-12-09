@@ -11,6 +11,7 @@ import { QUOTATION_PERMS } from "../../modules/quotation/quotation.permissions";
 import { TERM_OF_PAYMENT_PERMS } from "../../modules/termOfPayment/termOfPayment.permissions";
 import { UOM_PERMS } from "../../modules/uom/uom.permissions";
 import { VENDOR_PERMS } from "../../modules/vendor/vendor.permissions";
+import { WORKSPACE_PERMS } from "../../modules/workspace/workspace.permissions";
 
 const MODULE_PERMS: readonly PermissionDef[] = [
   ...ADMIN_PERMS,
@@ -25,6 +26,7 @@ const MODULE_PERMS: readonly PermissionDef[] = [
   ...TERM_OF_PAYMENT_PERMS,
   ...UOM_PERMS,
   ...VENDOR_PERMS,
+  ...WORKSPACE_PERMS,
 ];
 
 const byKey = new Map<string, PermissionDef>(

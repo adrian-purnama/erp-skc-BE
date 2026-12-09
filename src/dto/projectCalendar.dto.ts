@@ -12,6 +12,9 @@ export type ProjectCalendarEventOutDto = {
   source: "event" | "schedule";
   /** Schedule item windows only. */
   shopDrawingItemId: string | null;
+  /** Optional person in charge (stored events only). */
+  picUserId: string | null;
+  picName: string | null;
 };
 
 export type CreateProjectCalendarEventDto = {
@@ -20,6 +23,7 @@ export type CreateProjectCalendarEventDto = {
   notes?: string;
   startAt: string;
   endAt?: string | null;
+  picUserId?: string | null;
 };
 
 export type UpdateProjectCalendarEventDto = {
@@ -28,6 +32,13 @@ export type UpdateProjectCalendarEventDto = {
   notes?: string;
   startAt?: string;
   endAt?: string | null;
+  picUserId?: string | null;
+};
+
+/** A calendar event someone is PIC of, for their to-do list. */
+export type ProjectCalendarTaskOutDto = ProjectCalendarEventOutDto & {
+  projectNumber: string;
+  projectName: string;
 };
 
 export type ProjectCalendarAgendaOutDto = {

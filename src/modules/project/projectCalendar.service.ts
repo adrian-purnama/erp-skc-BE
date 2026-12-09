@@ -3,13 +3,16 @@ import type {
   CreateProjectCalendarEventDto,
   ProjectCalendarAgendaOutDto,
   ProjectCalendarEventOutDto,
+  ProjectCalendarTaskOutDto,
   UpdateProjectCalendarEventDto,
 } from "../../dto/projectCalendar.dto";
+import { ProjectRepo } from "../../models/project.model";
 import {
   ProjectCalendarEventRepo,
   type ProjectCalendarEventType,
 } from "../../models/projectCalendarEvent.model";
 import { addJakartaDays, jakartaYmdString } from "../../utils/time";
+import { assertAssignableUser, getUserDisplayNames } from "../auth";
 import { projectScheduleService } from "./projectSchedule.service";
 import { assertProjectExists } from "./projectShared";
 
@@ -21,9 +24,11 @@ type LeanEvent = {
   notes?: string;
   startAt: Date;
   endAt?: Date | null;
+  picUserId?: Types.ObjectId | null;
 };
 
-function toOut(doc: LeanEvent): ProjectCalendarEventOutDto {
+function toOut(doc: LeanEvent, names: Map<string, string>): ProjectCalendarEventOutDto {
+  const picUserId = doc.picUserId ? String(doc.picUserId) : null;
   return {
     id: String(doc._id),
     projectId: String(doc.projectId),
@@ -34,7 +39,27 @@ function toOut(doc: LeanEvent): ProjectCalendarEventOutDto {
     endAt: doc.endAt ? new Date(doc.endAt).toISOString() : null,
     source: "event",
     shopDrawingItemId: null,
+    picUserId,
+    picName: picUserId ? (names.get(picUserId) ?? null) : null,
   };
+}
+
+/** Display names of every PIC in `rows`. */
+function picNames(rows: LeanEvent[]): Promise<Map<string, string>> {
+  return getUserDisplayNames(rows.flatMap((r) => (r.picUserId ? [r.picUserId] : [])));
+}
+
+async function outMany(rows: LeanEvent[]): Promise<ProjectCalendarEventOutDto[]> {
+  const names = await picNames(rows);
+  return rows.map((r) => toOut(r, names));
+}
+
+async function outOne(row: LeanEvent): Promise<ProjectCalendarEventOutDto> {
+  return toOut(row, await picNames([row]));
+}
+
+function picObjectId(picUserId: string | null | undefined): Types.ObjectId | null {
+  return picUserId ? new Types.ObjectId(picUserId) : null;
 }
 
 function byStart(a: ProjectCalendarEventOutDto, b: ProjectCalendarEventOutDto): number {
@@ -50,7 +75,7 @@ export class ProjectCalendarService {
       .lean()
       .exec()) as LeanEvent[];
     const schedule = await projectScheduleService.calendarEvents(projectId);
-    return [...rows.map(toOut), ...schedule].sort(byStart);
+    return [...(await outMany(rows)), ...schedule].sort(byStart);
   }
 
   async create(
@@ -58,6 +83,7 @@ export class ProjectCalendarService {
     dto: CreateProjectCalendarEventDto,
   ): Promise<ProjectCalendarEventOutDto> {
     await assertProjectExists(projectId);
+    if (dto.picUserId) await assertAssignableUser(dto.picUserId, "PIC user");
     const created = await ProjectCalendarEventRepo.create({
       projectId: new Types.ObjectId(projectId),
       type: dto.type,
@@ -65,8 +91,9 @@ export class ProjectCalendarService {
       notes: dto.notes ?? "",
       startAt: new Date(dto.startAt),
       endAt: dto.type === "range" && dto.endAt ? new Date(dto.endAt) : null,
+      picUserId: picObjectId(dto.picUserId),
     });
-    return toOut(created as unknown as LeanEvent);
+    return outOne(created as unknown as LeanEvent);
   }
 
   async update(
@@ -106,6 +133,10 @@ export class ProjectCalendarService {
       throw new Error("endAt must be on or after startAt");
     }
 
+    if (dto.picUserId) await assertAssignableUser(dto.picUserId, "PIC user");
+    const nextPic =
+      dto.picUserId !== undefined ? picObjectId(dto.picUserId) : (existing.picUserId ?? null);
+
     const updated = await ProjectCalendarEventRepo.findOneAndUpdate(
       { _id: eventId, projectId },
       {
@@ -115,11 +146,12 @@ export class ProjectCalendarService {
           notes: dto.notes !== undefined ? dto.notes : (existing.notes ?? ""),
           startAt: nextStart,
           endAt: nextEnd,
+          picUserId: nextPic,
         },
       },
     );
     if (!updated) throw new Error("Event not found");
-    return toOut(updated as unknown as LeanEvent);
+    return outOne(updated as unknown as LeanEvent);
   }
 
   async remove(projectId: string, eventId: string): Promise<void> {
@@ -132,6 +164,46 @@ export class ProjectCalendarService {
       projectId,
     });
     if (!deleted) throw new Error("Event not found");
+  }
+
+  /**
+   * Events with a PIC that are not over yet (they end, or are due, on or
+   * after `sinceYmd`), on open or won projects. `userId` limits to one PIC.
+   */
+  async assignedTasks(opts: {
+    userId?: string;
+    sinceYmd: string;
+  }): Promise<ProjectCalendarTaskOutDto[]> {
+    if (opts.userId && !Types.ObjectId.isValid(opts.userId)) return [];
+    const since = new Date(`${opts.sinceYmd}T00:00:00+07:00`);
+    const rows = (await ProjectCalendarEventRepo.model
+      .find({
+        picUserId: opts.userId ? new Types.ObjectId(opts.userId) : { $ne: null },
+        $or: [{ endAt: { $gte: since } }, { endAt: null, startAt: { $gte: since } }],
+      })
+      .sort({ startAt: 1 })
+      .limit(500)
+      .lean()
+      .exec()) as LeanEvent[];
+    if (rows.length === 0) return [];
+    const projectIds = [...new Set(rows.map((r) => String(r.projectId)))];
+    const projects = await ProjectRepo.model
+      .find({
+        _id: { $in: projectIds.map((id) => new Types.ObjectId(id)) },
+        isActive: { $ne: false },
+        status: { $in: ["open", "win"] },
+      })
+      .select({ projectNumber: 1, name: 1 })
+      .lean()
+      .exec();
+    const projectBy = new Map(projects.map((p) => [String(p._id), p] as const));
+    const outs = await outMany(rows);
+    return outs.flatMap((out) => {
+      const project = projectBy.get(out.projectId);
+      return project
+        ? [{ ...out, projectNumber: project.projectNumber, projectName: project.name }]
+        : [];
+    });
   }
 
   async agenda(opts: {
@@ -153,7 +225,7 @@ export class ProjectCalendarService {
       .lean()
       .exec()) as LeanEvent[];
     const events = [
-      ...rows.map(toOut),
+      ...(await outMany(rows)),
       ...(await projectScheduleService.calendarEvents(opts.projectId)),
     ].sort(byStart);
 

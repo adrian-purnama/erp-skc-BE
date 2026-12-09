@@ -14,6 +14,7 @@ import {
 import {
   parseProjectDocumentKind,
   parseRenameProjectFileDto,
+  parseSaveProjectDocumentPlanDto,
 } from "../../validation/projectDocument";
 import {
   parseCreateShopDrawingItemDto,
@@ -34,6 +35,7 @@ import {
   parseSaveProjectScheduleDto,
   parseSCurvePeriod,
 } from "../../validation/projectSchedule";
+import { listAssignableUsers } from "../auth";
 import { projectBoqExcelService } from "./projectBoqExcel.service";
 import { projectCalendarService } from "./projectCalendar.service";
 import { projectScheduleService } from "./projectSchedule.service";
@@ -152,6 +154,22 @@ export class ProjectController {
           },
         ),
       201,
+    );
+  };
+
+  saveDocumentPlan = async (req: Request, res: Response) => {
+    return handle(res, "Failed to save document plan", "Document plan saved", () =>
+      projectDocumentService.savePlan(
+        parseRouteId(req.params.id),
+        parseProjectDocumentKind(req.params.kind),
+        parseSaveProjectDocumentPlanDto(req.body),
+      ),
+    );
+  };
+
+  listPicUsers = async (_req: Request, res: Response) => {
+    return handle(res, "Failed to list users", "Users retrieved", async () =>
+      (await listAssignableUsers()).map((u) => ({ id: u.id, name: u.name, email: u.email })),
     );
   };
 

@@ -399,6 +399,8 @@ export function scheduleCalendarEvents(input: {
     projectId: input.projectId,
     notes: "From the project schedule",
     source: "schedule" as const,
+    picUserId: null,
+    picName: null,
   };
   const deadline = (key: string, title: string, ymd: string | null | undefined) => {
     if (!ymd) return;

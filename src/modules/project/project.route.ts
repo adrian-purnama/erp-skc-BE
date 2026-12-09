@@ -27,6 +27,13 @@ router.post(
 );
 
 router.get(
+  "/pic-users",
+  requireUser,
+  requirePermission({ key: "project.view" }),
+  projectController.listPicUsers,
+);
+
+router.get(
   "/calendar/agenda",
   requireUser,
   requirePermission({ key: "project.view" }),
@@ -102,6 +109,13 @@ router.post(
   requirePermission({ key: "project.manage" }),
   upload.single("file"),
   projectController.uploadDocument,
+);
+
+router.put(
+  "/:id/documents/:kind/plan",
+  requireUser,
+  requirePermission({ key: "project.manage" }),
+  projectController.saveDocumentPlan,
 );
 
 router.get(

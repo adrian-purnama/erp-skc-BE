@@ -19,6 +19,7 @@ import { env } from "./core/env";
 import { appConfigService } from "./modules/appConfig/AppConfig.service";
 import { logger } from "./core/logger";
 import adminRoutes from "./modules/admin/admin.route";
+import workspaceRoutes from "./modules/workspace/workspace.route";
 import appConfigRoutes from "./modules/appConfig/AppConfig.route";
 import authRoutes from "./modules/auth/auth.route";
 import customerRoutes from "./modules/customer/customer.route";
@@ -166,6 +167,12 @@ function createApp(): Express {
     "/term-of-payment",
     termOfPaymentRoutes,
     require.resolve("./modules/termOfPayment/termOfPayment.route"),
+  );
+  mountRouter(
+    app,
+    "/workspace",
+    workspaceRoutes,
+    require.resolve("./modules/workspace/workspace.route"),
   );
   mountRouter(
     app,

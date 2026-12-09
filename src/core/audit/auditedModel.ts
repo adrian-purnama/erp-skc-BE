@@ -155,6 +155,9 @@ export function auditedModel<T>(
     { versionKey: false, collection: auditCollection },
   );
   auditSchema.index({ refId: 1, at: -1 });
+  // Team activity feed: everyone by time, or one person by time.
+  auditSchema.index({ at: -1 });
+  auditSchema.index({ by: 1, at: -1 });
 
   const blockedOps = [
     "updateOne",

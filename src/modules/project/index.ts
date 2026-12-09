@@ -75,3 +75,9 @@ export {
   type ScheduleActuals,
 } from "./project.ports";
 export { allocateRealizationCost } from "./projectSummary.planner";
+export {
+  calendarTasks,
+  documentTasks,
+  type ProjectCalendarTaskOutDto,
+  type ProjectDocumentTaskOutDto,
+} from "./projectTasks";
