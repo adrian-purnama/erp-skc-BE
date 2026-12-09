@@ -41,6 +41,8 @@ import {
   type RequestLineRef,
 } from "./purchaseOrder.planner";
 import { liveOrderLines } from "./purchaseOrderLines";
+import { estimatesOf, hasTaxEstimate } from "./purchaseOrderEstimates";
+import { assertVendorNotOverpaid } from "./vendorMoney";
 import { PurchaseRealizationRepo } from "../../models/purchaseRealization.model";
 import { realizationStatus, sumRealized } from "./purchaseRealization.planner";
 import { chargesByCategory, checkRealizationCharges, priceStoredCharges, type ChargeCategory } from "../../utils/charges";
@@ -79,39 +81,6 @@ type LineBase = Omit<OpenRequestLineOutDto, "orderedQty" | "remainingQty">;
 
 /** Who is acting on a PO: only its creator (or super admin) may change it. */
 export type PoActor = { userId: string; superAdmin: boolean };
-
-/** Stored estimate rows; the short-lived per-category amounts read as fixed rows. */
-function storedEstimates(doc: LeanOrder): PurchaseCharge[] {
-  if ((doc.estimatedCharges ?? []).length > 0) return doc.estimatedCharges!;
-  const legacy = doc.estimates;
-  if (!legacy) return [];
-  return (
-    [
-      ["tax", "Pajak", legacy.tax],
-      ["delivery", "Pengiriman", legacy.delivery],
-      ["other", "Lainnya", legacy.other],
-    ] as const
-  ).flatMap(([category, label, amount]) =>
-    amount ? [{ category, label, kind: "fixed" as const, rate: null, amount }] : [],
-  );
-}
-
-/** The PO estimates tax (PPN), even at 0%. */
-function hasTaxEstimate(doc: LeanOrder): boolean {
-  return storedEstimates(doc).some((c) => c.category === "tax");
-}
-
-/** Estimate rows priced on the current goods total, per category and in total. */
-export function estimatesOf(doc: LeanOrder) {
-  const priced = priceStoredCharges(doc.total, storedEstimates(doc));
-  const has = (c: ChargeCategory) => priced.charges.some((x) => x.category === c);
-  const amounts: PurchaseChargeAmountsDto = {
-    tax: has("tax") ? priced.byCategory.tax : null,
-    delivery: has("delivery") ? priced.byCategory.delivery : null,
-    other: has("other") ? priced.byCategory.other : null,
-  };
-  return { charges: priced.charges, amounts, total: priced.total };
-}
 
 function estimatesOut(doc: LeanOrder): PurchaseChargeAmountsDto {
   return estimatesOf(doc).amounts;
@@ -1037,21 +1006,29 @@ export class PurchaseOrderService {
     }
     // Partly received: keep what arrived on record, drop the rest.
     const partial = progress === "partial";
-    await this.transition(doc, doc.status, {
-      approvalLevel: null,
-      status: "cancelled",
-      cancelledAt: new Date(),
-      cancelledBy: new Types.ObjectId(userId),
-      cancelReason: reason,
-      closedPartial: partial,
-      ...(partial
-        ? {
-            lines: doc.lines.map((l) => ({
-              ...l,
-              closedQty: formatDecimal(realized.get(String(l._id)) ?? new Decimal(0)),
-            })),
-          }
-        : {}),
+    await withTx(async () => {
+      // After cancelling, the vendor is owed only what arrived; paid payments must still fit.
+      await assertVendorNotOverpaid(
+        doc,
+        { closeOrder: true },
+        "Cancelling would leave the vendor overpaid: settle the difference with the vendor before cancelling this PO",
+      );
+      await this.transition(doc, doc.status, {
+        approvalLevel: null,
+        status: "cancelled",
+        cancelledAt: new Date(),
+        cancelledBy: new Types.ObjectId(userId),
+        cancelReason: reason,
+        closedPartial: partial,
+        ...(partial
+          ? {
+              lines: doc.lines.map((l) => ({
+                ...l,
+                closedQty: formatDecimal(realized.get(String(l._id)) ?? new Decimal(0)),
+              })),
+            }
+          : {}),
+      });
     });
     return this.get(id, actor);
   }

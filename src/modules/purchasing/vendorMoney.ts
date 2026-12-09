@@ -9,7 +9,7 @@ import {
   type PurchaseRealizationInterface,
 } from "../../models/purchaseRealization.model";
 import { VendorInvoiceRepo, type VendorInvoiceInterface } from "../../models/vendorInvoice.model";
-import { estimatesOf } from "./purchaseOrder.service";
+import { estimatesOf } from "./purchaseOrderEstimates";
 import { inferChargeCategory } from "../../utils/charges";
 import { priceVendorReceipts, type InvoiceMoney, type PricedReceipt } from "./vendorInvoice.planner";
 
@@ -23,6 +23,10 @@ export type MoneyWhatIf = {
   invoice?: { id: string; next: InvoiceMoney | null };
   /** As if this realization were voided. */
   exceptRealizationId?: string;
+  /** As if this draft realization were posted. */
+  postRealizationId?: string;
+  /** As if the PO were cancelled now: nothing more arrives, so nothing more is owed for it. */
+  closeOrder?: boolean;
 };
 
 export function invoiceMoneyOf(doc: Pick<LeanInvoice, "realizationIds" | "lines" | "charges"> & { _id: Types.ObjectId | string }): InvoiceMoney {
@@ -44,7 +48,9 @@ export async function vendorMoney(order: LeanOrder, whatIf: MoneyWhatIf = {}) {
     PurchaseRealizationRepo.model
       .find({
         purchaseOrderId: order._id,
-        status: "posted",
+        ...(whatIf.postRealizationId
+          ? { $or: [{ status: "posted" }, { _id: new Types.ObjectId(whatIf.postRealizationId) }] }
+          : { status: "posted" }),
         ...(whatIf.exceptRealizationId ? { _id: { $ne: new Types.ObjectId(whatIf.exceptRealizationId) } } : {}),
       })
       .sort({ postedAt: 1, createdAt: 1 })
@@ -62,7 +68,7 @@ export async function vendorMoney(order: LeanOrder, whatIf: MoneyWhatIf = {}) {
   const result = priceVendorReceipts({
     poLines: order.lines.map((l) => ({ id: String(l._id), qty: l.qty, unitPrice: l.unitPrice })),
     poCharges: estimatesOf(order).charges,
-    closedPartial: order.closedPartial === true,
+    closedPartial: order.closedPartial === true || whatIf.closeOrder === true,
     receipts: realizations.map((r) => ({
       id: String(r._id),
       method: r.method,
@@ -110,13 +116,17 @@ async function committedToVendor(orderId: Types.ObjectId): Promise<Decimal> {
 }
 
 /** Refuse a change that would leave the vendor owed less than approved / paid payments. */
-export async function assertVendorNotOverpaid(order: LeanOrder, whatIf: MoneyWhatIf): Promise<void> {
+export async function assertVendorNotOverpaid(
+  order: LeanOrder,
+  whatIf: MoneyWhatIf,
+  remedy = "Cancel a payment first",
+): Promise<void> {
   await lockPoMoney(order._id);
   const { vendorOwed } = await vendorMoney(order, whatIf);
   const committed = await committedToVendor(order._id);
   if (committed.gt(vendorOwed)) {
     throw new Error(
-      `The vendor would be owed Rp ${vendorOwed}, but Rp ${committed.toFixed(0)} is already approved or paid to them. Cancel a payment first`,
+      `The vendor would be owed Rp ${vendorOwed}, but Rp ${committed.toFixed(0)} is already approved or paid to them. ${remedy}`,
     );
   }
 }

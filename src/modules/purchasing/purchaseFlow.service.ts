@@ -15,7 +15,7 @@ import {
 import { PurchaseRequestRepo } from "../../models/purchaseRequest.model";
 import { VendorInvoiceRepo } from "../../models/vendorInvoice.model";
 import { labourItemIds } from "../itemMaster";
-import { estimatesOf } from "./purchaseOrder.service";
+import { estimatesOf } from "./purchaseOrderEstimates";
 import { purchasePaymentService } from "./purchasePayment.service";
 import { realizationStatus, sumRealized } from "./purchaseRealization.planner";
 import { getVendorNames } from "../vendor";

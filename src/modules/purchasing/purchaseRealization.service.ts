@@ -32,7 +32,7 @@ import { productionPort } from "./purchasing.ports";
 import { assertRealizationNotPaid } from "./purchasePayment.service";
 import { PURCHASE_PAYMENT_LIVE_STATUSES, PurchasePaymentRepo } from "../../models/purchasePayment.model";
 import { VendorInvoiceRepo } from "../../models/vendorInvoice.model";
-import { repriceVendorReceipts } from "./vendorMoney";
+import { assertVendorNotOverpaid, repriceVendorReceipts } from "./vendorMoney";
 
 /** Nota files live apart from project files (Shrink DB only cleans `project`). */
 
@@ -430,6 +430,16 @@ export class PurchaseRealizationService {
         },
         id,
       );
+      // Staff-bought goods are no longer owed to the vendor, so a staff NR lowers what the vendor is owed.
+      if (doc.method === "staff") {
+        const order = await PurchaseOrderRepo.model.findById(doc.purchaseOrderId).lean().exec();
+        if (!order) throw new Error("PO not found");
+        await assertVendorNotOverpaid(
+          order,
+          { postRealizationId: id },
+          "This nota would make the vendor overpaid: cancel an unpaid vendor payment, or settle the difference with the vendor first",
+        );
+      }
       const updated = await PurchaseRealizationRepo.findOneAndUpdate(
         { _id: doc._id, status: "draft" },
         { $set: { status: "posted", postedAt: new Date(), postedBy: new Types.ObjectId(actor.userId) } },
