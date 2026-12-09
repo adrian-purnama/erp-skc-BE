@@ -57,8 +57,16 @@ export const env = {
   landingUrls: origins("LANDING_URL"),
   /** Public base URL of this API (e.g. https://api.example.com); used for absolute asset links in emails. */
   publicApiUrl: process.env.PUBLIC_API_URL?.trim() || null,
-  brevoApiKey: required("BREVO_API_KEY"),
-  brevoSenderEmail: required("BREVO_SENDER_EMAIL"),
+  smtpHost: required("SMTP_HOST"),
+  smtpPort: positiveInt("SMTP_PORT", 465),
+  /** TLS from the first byte (port 465). Defaults to true on 465, false otherwise (STARTTLS). */
+  smtpSecure: process.env.SMTP_SECURE
+    ? process.env.SMTP_SECURE === "true"
+    : positiveInt("SMTP_PORT", 465) === 465,
+  smtpUser: required("SMTP_USER"),
+  smtpPassword: required("SMTP_PASSWORD"),
+  /** Sender address, e.g. no-reply@example.com; shown under the company name. */
+  mailFrom: required("MAIL_FROM"),
   jwtSecret: required("JWT_SECRET"),
   /** Login session lifetime without "Remember me". */
   sessionTtl: duration("SESSION_TTL", "1d"),

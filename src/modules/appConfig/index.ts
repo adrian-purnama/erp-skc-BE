@@ -4,5 +4,5 @@
  * Routers are mounted from `src/index.ts` via their route files (RBAC category).
  */
 
-export { companyLetterhead, loadCompanyLogo } from "./AppConfig.public";
+export { companyLetterhead, loadAppLogo, loadCompanyLogo } from "./AppConfig.public";
 export { appConfigService } from "./AppConfig.service";

@@ -1,3 +1,4 @@
+import type { Types } from "mongoose";
 import { findFile, readFileBuffer } from "../../core/gridfs";
 import { logger } from "../../core/logger";
 import type { DocumentLogo } from "../../utils/document/logo";
@@ -8,7 +9,18 @@ import { appConfigService } from "./AppConfig.service";
 
 /** Company profile logo from Admin › Config (live, not a snapshot). */
 export async function loadCompanyLogo(): Promise<DocumentLogo | null> {
-  const id = appConfigService.companyProfile;
+  return loadPublicImage(appConfigService.companyProfile, "loadCompanyLogo");
+}
+
+/** App logo from Admin › Config (live, not a snapshot). */
+export async function loadAppLogo(): Promise<DocumentLogo | null> {
+  return loadPublicImage(appConfigService.appLogo, "loadAppLogo");
+}
+
+async function loadPublicImage(
+  id: Types.ObjectId | null,
+  method: string,
+): Promise<DocumentLogo | null> {
   if (!id) return null;
   try {
     const file = await findFile("public", id);
@@ -22,7 +34,7 @@ export async function loadCompanyLogo(): Promise<DocumentLogo | null> {
     logger.warn(
       error instanceof Error ? error.message : String(error),
       "modules/appConfig/AppConfig.public.ts",
-      "loadCompanyLogo",
+      method,
     );
     return null;
   }

@@ -16,7 +16,6 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
-    "@getbrevo/brevo": "^6.0.3",
     "bcrypt": "^6.0.0",
     "cors": "^2.8.6",
     "decimal.js": "^10.6.0",
@@ -27,6 +26,7 @@
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.9.4",
     "multer": "^2.3.0",
+    "nodemailer": "^10.6.5",
     "pdfkit": "^0.15.2",
     "qrcode": "^1.5.4",
     "sharp": "^0.35.5"
@@ -40,6 +40,7 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/multer": "^2.2.0",
     "@types/node": "^26.4.0",
+    "@types/nodemailer": "^8.0.2",
     "@types/pdfkit": "^0.13.9",
     "@types/qrcode": "^1.5.5",
     "dependency-cruiser": "^18.9.0",
