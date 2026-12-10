@@ -590,6 +590,18 @@ export class ProjectRabChangeService {
         }
       }
 
+      // The item holds the qty; a change carries it in its BOQs until commit.
+      for (const snap of counted) {
+        await ProjectShopDrawingItemRepo.findOneAndUpdate(
+          {
+            _id: snap.shopDrawingItemId,
+            projectId: projectOid,
+            makeQty: { $ne: snap.makeQty },
+          },
+          { $set: { makeQty: snap.makeQty } },
+        );
+      }
+
       await ProjectRabRepo.findOneAndUpdate(
         { _id: rab._id, status: "locked" },
         { $set: { lines: rabLines, charges: chargesOf(draft, rab.charges) } },
@@ -747,6 +759,35 @@ export class ProjectRabChangeService {
       await loadRabUomPlan(counted),
     );
     return this.writeDraft(draft._id, { boqs, rabLines });
+  }
+
+  /**
+   * The item's qty inside the open change: every BOQ of the item in the draft
+   * takes it (RAB lines resync). The item itself gets it on commit.
+   * Returns false when the draft holds no BOQ of the item (nothing to cost).
+   */
+  async setItemQtyInDraft(
+    projectId: string,
+    itemId: string,
+    makeQty: string,
+  ): Promise<boolean> {
+    const draft = await this.findOpenDraft(projectId);
+    if (!draft) {
+      throw new Error("RAB is locked: open a change before changing the quantity");
+    }
+    if (!draft.boqs.some((b) => String(b.shopDrawingItemId) === itemId)) return false;
+    const boqs = draft.boqs.map((b) =>
+      String(b.shopDrawingItemId) === itemId ? { ...b, makeQty } : b,
+    );
+    const currentFiles = await liveCurrentFiles(projectId);
+    const counted = filterCountedBoqs(boqs, currentFiles);
+    const rabLines = syncRabLinesFromBoqs(
+      counted,
+      draft.rabLines,
+      await loadRabUomPlan(counted),
+    );
+    await this.writeDraft(draft._id, { boqs, rabLines });
+    return true;
   }
 
   async removeBoqFromDraft(

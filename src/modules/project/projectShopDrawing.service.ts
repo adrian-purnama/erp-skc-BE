@@ -11,8 +11,10 @@ import { ProjectShopDrawingBoqRepo } from "../../models/projectShopDrawingBoq.mo
 import { ProjectShopDrawingDocumentRepo } from "../../models/projectShopDrawingDocument.model";
 import {
   ProjectShopDrawingItemRepo,
+  type ShopDrawingFilePlanInterface,
   type ShopDrawingMakeType,
 } from "../../models/projectShopDrawingItem.model";
+import { getUserDisplayNames } from "../auth";
 import {
   assertShopDrawingFile,
   type ShopDrawingItemInDto,
@@ -22,6 +24,7 @@ import { rabLockState } from "./projectRabLock";
 import { purgeShopDrawingItem } from "./projectShopDrawingPurge";
 import { assertProjectExists, shopDrawingItemLabel } from "./projectShared";
 import { loadShopDrawingSpecs } from "./projectShopDrawingSpec";
+import { filePlanOut, planPicIds, realizedByItemFile } from "./projectShopDrawingPlan";
 import {
   sameAsVersionFor,
   VersionedProjectFileService,
@@ -132,6 +135,8 @@ type LeanItem = {
   mockupApproveDate?: string | null;
   makeType?: ShopDrawingMakeType;
   makeQty?: string | null;
+  drawingPlan?: ShopDrawingFilePlanInterface | null;
+  productionPlan?: ShopDrawingFilePlanInterface | null;
   isDeleted?: boolean;
   deletedAt?: Date | null;
   deletedBy?: Types.ObjectId | null;
@@ -166,7 +171,11 @@ type ItemMetaOut = Pick<
   | "makeQty"
 >;
 
-function toItemMeta(item: LeanItem, descriptions: string[] = []): ItemMetaOut {
+function toItemMeta(
+  item: LeanItem,
+  descriptions: string[] = [],
+  qty?: string | null,
+): ItemMetaOut {
   return {
     id: String(item._id),
     code: item.code ?? "",
@@ -179,8 +188,94 @@ function toItemMeta(item: LeanItem, descriptions: string[] = []): ItemMetaOut {
       ? item.mockupApproveDate.trim()
       : null,
     makeType: item.makeType ?? "inhouse",
-    makeQty: (item.makeType ?? "inhouse") === "outsource" ? (item.makeQty ?? null) : null,
+    makeQty: qty !== undefined ? qty : (item.makeQty ?? null),
   };
+}
+
+/**
+ * Each item's qty as the user should see it: the open change's value when it
+ * holds a BOQ of the item (it reaches the item on commit), else the item's,
+ * else (items made before qty moved to the item) its current BOQ's.
+ */
+async function itemQtys(
+  projectId: string,
+  items: LeanItem[],
+  currentFileIds: Types.ObjectId[],
+): Promise<Map<string, string | null>> {
+  const out = new Map<string, string | null>(
+    items.map((i) => [String(i._id), i.makeQty ?? null]),
+  );
+  const missing = items.filter((i) => !i.makeQty).map((i) => String(i._id));
+  if (missing.length > 0 && currentFileIds.length > 0) {
+    const boqs = await ProjectShopDrawingBoqRepo.model
+      .find({ projectId, shopDrawingFileId: { $in: currentFileIds } })
+      .select({ shopDrawingItemId: 1, makeQty: 1 })
+      .lean()
+      .exec();
+    for (const b of boqs) {
+      const id = String(b.shopDrawingItemId);
+      if (missing.includes(id) && b.makeQty) out.set(id, b.makeQty);
+    }
+  }
+  const { change } = await rabLockState(projectId);
+  const current = new Set(currentFileIds.map(String));
+  // Several versions of an item in the change: its current one wins.
+  const snaps = [...(change?.boqs ?? [])].sort(
+    (a, b) =>
+      Number(current.has(String(a.shopDrawingFileId))) -
+      Number(current.has(String(b.shopDrawingFileId))),
+  );
+  for (const snap of snaps) {
+    const id = String(snap.shopDrawingItemId);
+    if (out.has(id)) out.set(id, snap.makeQty);
+  }
+  return out;
+}
+
+/**
+ * Apply a new qty to an in-house / subcon item. Its BOQs carry the same qty
+ * (the RAB counts BOQ × qty), so while the RAB is locked the change goes
+ * through the open RAB change and reaches the item on commit.
+ * Returns true when the item document itself should take the qty now.
+ */
+async function applyBoqItemQty(
+  projectId: string,
+  itemId: string,
+  makeQty: string | null,
+): Promise<boolean> {
+  const hasBoq = Boolean(
+    await ProjectShopDrawingBoqRepo.model
+      .findOne({ projectId, shopDrawingItemId: itemId })
+      .select({ _id: 1 })
+      .lean()
+      .exec(),
+  );
+  const { locked, change } = await rabLockState(projectId);
+  const inChange = Boolean(
+    change?.boqs.some((b) => String(b.shopDrawingItemId) === itemId),
+  );
+  if (makeQty === null && (hasBoq || inChange)) {
+    throw new Error("This item has a BOQ: its quantity cannot be empty");
+  }
+  if (!locked) {
+    if (hasBoq && makeQty !== null) {
+      await ProjectShopDrawingBoqRepo.model
+        .updateMany({ projectId, shopDrawingItemId: itemId }, { $set: { makeQty } })
+        .exec();
+    }
+    return true;
+  }
+  if (change) {
+    if (makeQty !== null && inChange) {
+      await projectRabChangeService.setItemQtyInDraft(projectId, itemId, makeQty);
+      return false;
+    }
+    return true;
+  }
+  if (hasBoq) {
+    throw new Error("RAB is locked: open a change before changing the quantity");
+  }
+  return true;
 }
 
 /** An outsource item's qty may not drop below what its labour lines' SPKs hold. */
@@ -336,9 +431,18 @@ export class ProjectShopDrawingService {
       { version: -1 },
     );
     const { change } = await rabLockState(projectId);
-    const specs = await loadShopDrawingSpecs(items.map((i) => i._id));
+    const [specs, realized, picNames] = await Promise.all([
+      loadShopDrawingSpecs(items.map((i) => i._id)),
+      realizedByItemFile({ projectId: new Types.ObjectId(projectId) }),
+      getUserDisplayNames(planPicIds(items)),
+    ]);
     const removedInChange = new Set(
       (change?.removedItemIds ?? []).map(String),
+    );
+    const qtyByItem = await itemQtys(
+      projectId,
+      items,
+      docs.filter((d) => d.isCurrent).map((d) => d._id),
     );
 
     return items.map((item) => {
@@ -363,11 +467,21 @@ export class ProjectShopDrawingService {
       const current =
         versions.find((v) => v.isCurrent && !v.isDeleted) ?? null;
       return {
-        ...toItemMeta(item, specs.get(itemId) ?? []),
+        ...toItemMeta(item, specs.get(itemId) ?? [], qtyByItem.get(itemId) ?? null),
         current,
         versions,
         productionCurrent,
         productionVersions,
+        drawingPlan: filePlanOut(
+          item.drawingPlan,
+          picNames,
+          realized.get(`${itemId}:drawing`) ?? null,
+        ),
+        productionPlan: filePlanOut(
+          item.productionPlan,
+          picNames,
+          realized.get(`${itemId}:production`) ?? null,
+        ),
         removedInChange: removedInChange.has(itemId),
       };
     });
@@ -391,7 +505,7 @@ export class ProjectShopDrawingService {
       category: input.category,
       mockupApproveDate: input.mockupApproveDate,
       makeType: input.makeType ?? "inhouse",
-      makeQty: input.makeType === "outsource" ? (input.makeQty ?? null) : null,
+      makeQty: input.makeQty ?? null,
       createdBy: actorId ? new Types.ObjectId(actorId) : undefined,
       isDeleted: false,
       deletedAt: null,
@@ -404,6 +518,8 @@ export class ProjectShopDrawingService {
       versions: [],
       productionCurrent: null,
       productionVersions: [],
+      drawingPlan: filePlanOut(null, new Map(), null),
+      productionPlan: filePlanOut(null, new Map(), null),
       removedInChange: false,
     };
   }
@@ -421,12 +537,31 @@ export class ProjectShopDrawingService {
       input.makeType !== undefined &&
       input.makeType !== (existing.makeType ?? "inhouse");
     if (makeTypeChanged) await assertMakeTypeChangeable(itemId);
-    const nextMakeQty = input.makeQty !== undefined ? input.makeQty : (existing.makeQty ?? null);
-    if (
-      (input.makeType ?? existing.makeType ?? "inhouse") === "outsource" &&
-      nextMakeQty !== (existing.makeQty ?? null)
-    ) {
-      await assertMakeQtyKeepsSpks(itemId, nextMakeQty);
+    const nextType = input.makeType ?? existing.makeType ?? "inhouse";
+    let writeQty = false;
+    if (input.makeQty !== undefined) {
+      const shownQty =
+        (
+          await itemQtys(
+            projectId,
+            [existing],
+            (
+              await ProjectShopDrawingDocumentRepo.model
+                .find({ projectId, itemId, isCurrent: true, isDeleted: { $ne: true } })
+                .select({ _id: 1 })
+                .lean()
+                .exec()
+            ).map((d) => d._id),
+          )
+        ).get(itemId) ?? null;
+      if (input.makeQty !== shownQty) {
+        if (nextType === "outsource") {
+          await assertMakeQtyKeepsSpks(itemId, input.makeQty);
+          writeQty = true;
+        } else {
+          writeQty = await applyBoqItemQty(projectId, itemId, input.makeQty);
+        }
+      }
     }
 
     const updated = await ProjectShopDrawingItemRepo.findByIdAndUpdate(itemId, {
@@ -437,7 +572,7 @@ export class ProjectShopDrawingService {
         category: input.category,
         mockupApproveDate: input.mockupApproveDate,
         ...(makeTypeChanged ? { makeType: input.makeType } : {}),
-        ...(input.makeQty !== undefined ? { makeQty: input.makeQty } : {}),
+        ...(writeQty ? { makeQty: input.makeQty } : {}),
       },
     });
     if (!updated) throw new Error("Item not found");

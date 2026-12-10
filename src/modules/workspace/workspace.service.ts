@@ -17,8 +17,10 @@ import {
   calendarTasks,
   documentTasks,
   getProjectRefs,
+  shopDrawingTasks,
   type ProjectCalendarTaskOutDto,
   type ProjectDocumentTaskOutDto,
+  type ShopDrawingFileTaskOutDto,
 } from "../project";
 import { countTasks, sortTasks, taskState } from "./workspace.planner";
 
@@ -28,6 +30,7 @@ const DOCUMENT_LABELS: Record<string, string> = {
   bboq: "BOQ Excel",
   siteSurvey: "Site Survey",
   meetingMinutes: "Minutes of Meeting",
+  kopShopDrawing: "Kop Shop Drawing",
 };
 
 /** Only these SPK statuses are still someone's work. */
@@ -133,6 +136,33 @@ function documentTask(d: ProjectDocumentTaskOutDto, today: string): WorkTaskOutD
   };
 }
 
+const SHOP_DRAWING_FILE_LABELS: Record<ShopDrawingFileTaskOutDto["fileKind"], string> = {
+  drawing: "Shop drawing",
+  production: "File Produksi",
+};
+
+function shopDrawingTask(t: ShopDrawingFileTaskOutDto, today: string): WorkTaskOutDto {
+  const what = SHOP_DRAWING_FILE_LABELS[t.fileKind];
+  return {
+    id: `shopDrawing:${t.itemId}:${t.fileKind}`,
+    kind: "shopDrawing",
+    title: `${what} · ${t.itemLabel}`,
+    detail: `${what} to upload`,
+    projectId: t.projectId,
+    projectNumber: t.projectNumber,
+    projectName: t.projectName,
+    start: t.plannedStart,
+    end: t.plannedFinish,
+    startAt: null,
+    endAt: null,
+    state: taskState(t.plannedStart, t.plannedFinish, today),
+    progressPercent: null,
+    picUserId: t.picUserId,
+    picName: t.picName,
+    ref: t.itemId,
+  };
+}
+
 function eventTask(e: ProjectCalendarTaskOutDto, today: string): WorkTaskOutDto {
   const start = ymd(e.startAt);
   const end = e.endAt ? ymd(e.endAt) : start;
@@ -157,16 +187,21 @@ function eventTask(e: ProjectCalendarTaskOutDto, today: string): WorkTaskOutDto 
   };
 }
 
-/** Open work: SPKs not completed, documents not uploaded, events not over. */
+/**
+ * Open work: SPKs not completed, documents and shop drawing files not
+ * uploaded, events not over.
+ */
 async function openTasks(today: string, userId?: string): Promise<WorkTaskOutDto[]> {
-  const [spks, docs, events] = await Promise.all([
+  const [spks, docs, drawings, events] = await Promise.all([
     spkTasks(today, userId),
     documentTasks(userId),
+    shopDrawingTasks(userId),
     calendarTasks({ userId, sinceYmd: today }),
   ]);
   return sortTasks([
     ...spks,
     ...docs.filter((d) => !d.realizedAt).map((d) => documentTask(d, today)),
+    ...drawings.filter((d) => !d.realizedAt).map((d) => shopDrawingTask(d, today)),
     ...events.map((e) => eventTask(e, today)),
   ]);
 }

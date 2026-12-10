@@ -1,8 +1,15 @@
 import { formatDecimal, parsePositiveDecimal } from "../utils/decimal";
+import { Types } from "mongoose";
+import type { SaveShopDrawingPlansInDto } from "../dto/projectShopDrawing.dto";
 import {
+  SHOP_DRAWING_FILE_KINDS,
   SHOP_DRAWING_MAKE_TYPES,
+  type ShopDrawingFileKind,
   type ShopDrawingMakeType,
 } from "../models/projectShopDrawingItem.model";
+import { asRecord } from "./asRecord";
+import { parseYmdDate } from "./itemMaster";
+import { parseOptionalPicUserId } from "./projectDocument";
 import { assertUploadFile } from "./uploadFile";
 
 const NAME_MAX = 120;
@@ -153,4 +160,53 @@ export function parseImportBoqExcelDto(body: unknown): { codes: string[] } {
   }
   const codes = raw.map((c) => parseShopDrawingItemCode(c));
   return { codes: [...new Set(codes)] };
+}
+
+const PLAN_ITEMS_MAX = 500;
+
+function optionalPlanYmd(raw: unknown, field: string): string | null {
+  if (raw === null || raw === "") return null;
+  return parseYmdDate(raw, field);
+}
+
+/**
+ * Bulk plan for shop drawing files. Fields left out are kept per item;
+ * null / "" clears them. At least one field must be sent.
+ */
+export function parseSaveShopDrawingPlansDto(body: unknown): SaveShopDrawingPlansInDto {
+  const row = asRecord(body);
+  if (!Array.isArray(row.itemIds) || row.itemIds.length === 0) {
+    throw new Error("Pick at least one item");
+  }
+  if (row.itemIds.length > PLAN_ITEMS_MAX) {
+    throw new Error(`At most ${PLAN_ITEMS_MAX} items at once`);
+  }
+  const itemIds = [...new Set(row.itemIds.map(String))];
+  if (itemIds.some((id) => !Types.ObjectId.isValid(id))) {
+    throw new Error("itemIds must be item ids");
+  }
+  if (!Array.isArray(row.fileKinds) || row.fileKinds.length === 0) {
+    throw new Error("Pick Drawing, File Produksi, or both");
+  }
+  const fileKinds = [...new Set(row.fileKinds)] as ShopDrawingFileKind[];
+  if (fileKinds.some((k) => !SHOP_DRAWING_FILE_KINDS.includes(k))) {
+    throw new Error(`fileKinds must be ${SHOP_DRAWING_FILE_KINDS.join(" / ")}`);
+  }
+
+  const out: SaveShopDrawingPlansInDto = { itemIds, fileKinds };
+  if (row.picUserId !== undefined) out.picUserId = parseOptionalPicUserId(row.picUserId);
+  if (row.plannedStart !== undefined) {
+    out.plannedStart = optionalPlanYmd(row.plannedStart, "plannedStart");
+  }
+  if (row.plannedFinish !== undefined) {
+    out.plannedFinish = optionalPlanYmd(row.plannedFinish, "plannedFinish");
+  }
+  if (
+    out.picUserId === undefined &&
+    out.plannedStart === undefined &&
+    out.plannedFinish === undefined
+  ) {
+    throw new Error("Nothing to change: set a PIC or a plan date");
+  }
+  return out;
 }

@@ -10,6 +10,7 @@ import {
   planBoqImport,
   readBoqExcel,
 } from "./projectBoqExcel.planner";
+import { rabLockState } from "./projectRabLock";
 import { assertProjectExists, readProjectBlob } from "./projectShared";
 import { projectShopDrawingService } from "./projectShopDrawing.service";
 
@@ -50,6 +51,16 @@ export class ProjectBoqExcelService {
 
     const read = await readBoqExcel(await readProjectBlob(doc.gridFsId));
     const items = await projectShopDrawingService.listByProject(projectId);
+    // Locked RAB, no open change: items with a BOQ keep their qty (same rule
+    // as editing the qty on the shop drawing list).
+    const { locked, change } = await rabLockState(projectId);
+    const qtyLocked = new Set(
+      locked && !change
+        ? items
+            .filter((i) => i.versions.some((v) => v.hasBoq))
+            .map((i) => i.id)
+        : [],
+    );
     return {
       document: {
         id: String(doc._id),
@@ -64,7 +75,9 @@ export class ProjectBoqExcelService {
           code: i.code,
           name: i.name,
           dimension: i.dimension,
+          makeQty: i.makeQty,
         })),
+        qtyLocked,
       ),
       errors: read.errors,
     };
@@ -83,6 +96,12 @@ export class ProjectBoqExcelService {
       (r) => wanted.has(r.code) && r.status !== "same",
     );
     if (picked.length === 0) throw new Error("Nothing to import");
+    const blocked = picked.filter((r) => r.qtyBlocked).map((r) => r.code);
+    if (blocked.length > 0) {
+      throw new Error(
+        `RAB is locked: open a RAB change before importing the qty of ${blocked.join(", ")}`,
+      );
+    }
 
     const items = await projectShopDrawingService.listByProject(projectId);
     const byId = new Map(items.map((i) => [i.id, i]));
@@ -97,6 +116,7 @@ export class ProjectBoqExcelService {
           dimension: row.dimension,
           category: current.category,
           mockupApproveDate: current.mockupApproveDate,
+          ...(row.qty !== null ? { makeQty: row.qty } : {}),
         });
         updated += 1;
       } else {
@@ -108,6 +128,7 @@ export class ProjectBoqExcelService {
             dimension: row.dimension,
             category: null,
             mockupApproveDate: null,
+            makeQty: row.qty,
           },
           userId,
         );

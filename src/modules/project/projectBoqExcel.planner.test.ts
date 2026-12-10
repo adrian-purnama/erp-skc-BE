@@ -43,6 +43,7 @@ describe("readBoqExcel", () => {
       code: "SG02",
       name: "NURSE STATION",
       dimension: "1876 x 190 1876 x 200",
+      qty: null,
     });
     assert.deepEqual(read.errors, [
       { row: 5, message: 'code cannot contain spaces or "-"' },
@@ -67,6 +68,39 @@ describe("readBoqExcel", () => {
     ]);
   });
 
+  it("reads an optional Qty column", async () => {
+    const buf = await sheetBuffer([
+      ["Kode", "Nama", "Dimensi", "Qty (pcs)"],
+      ["A1", "ONE", "", 4],
+      ["A2", "TWO", "", ""],
+      ["A3", "THREE", "", "2.50"],
+      ["A4", "FOUR", "", "lots"],
+      ["A5", "FIVE", "", 0],
+    ]);
+    const read = await readBoqExcel(buf);
+    assert.deepEqual(
+      read.rows.map((r) => [r.code, r.qty]),
+      [
+        ["A1", "4"],
+        ["A2", null],
+        ["A3", "2.5"],
+      ],
+    );
+    assert.deepEqual(
+      read.errors.map((e) => e.row),
+      [5, 6],
+    );
+  });
+
+  it("puts a Qty column in the template", async () => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(
+      (await buildBoqExcelTemplate()) as unknown as ExcelJS.Buffer,
+    );
+    const header = wb.getWorksheet("BOQ")!.getRow(3).values as unknown[];
+    assert.ok(header.includes("Qty (pcs)"));
+  });
+
   it("is not recognized without a Kode + Nama header", async () => {
     const read = await readBoqExcel(
       await sheetBuffer([
@@ -84,13 +118,13 @@ describe("planBoqImport", () => {
   it("marks rows new, changed or same by kode", () => {
     const plan = planBoqImport(
       [
-        { row: 2, code: "A1", name: "ONE", dimension: "10 x 10" },
-        { row: 3, code: "A2", name: "TWO", dimension: "" },
-        { row: 4, code: "A3", name: "THREE", dimension: "" },
+        { row: 2, code: "A1", name: "ONE", dimension: "10 x 10", qty: null },
+        { row: 3, code: "A2", name: "TWO", dimension: "", qty: null },
+        { row: 4, code: "A3", name: "THREE", dimension: "", qty: null },
       ],
       [
-        { id: "i1", code: "A1", name: "ONE", dimension: "10 x 10" },
-        { id: "i2", code: "a2", name: "TWO OLD", dimension: "" },
+        { id: "i1", code: "A1", name: "ONE", dimension: "10 x 10", makeQty: "2" },
+        { id: "i2", code: "a2", name: "TWO OLD", dimension: "", makeQty: null },
       ],
     );
     assert.deepEqual(
@@ -99,6 +133,55 @@ describe("planBoqImport", () => {
         ["A1", "same", "i1", "ONE"],
         ["A2", "changed", "i2", "TWO OLD"],
         ["A3", "new", null, null],
+      ],
+    );
+  });
+
+  it("compares qty only when the sheet has one", () => {
+    const plan = planBoqImport(
+      [
+        { row: 2, code: "A1", name: "ONE", dimension: "", qty: "2" },
+        { row: 3, code: "A2", name: "TWO", dimension: "", qty: "5" },
+        { row: 4, code: "A3", name: "THREE", dimension: "", qty: null },
+        { row: 5, code: "A4", name: "FOUR", dimension: "", qty: "3" },
+      ],
+      [
+        { id: "i1", code: "A1", name: "ONE", dimension: "", makeQty: "2" },
+        { id: "i2", code: "A2", name: "TWO", dimension: "", makeQty: "4" },
+        { id: "i3", code: "A3", name: "THREE", dimension: "", makeQty: "7" },
+      ],
+    );
+    assert.deepEqual(
+      plan.map((p) => [p.code, p.status, p.qty, p.currentQty]),
+      [
+        ["A1", "same", "2", "2"],
+        ["A2", "changed", "5", "4"],
+        ["A3", "same", null, "7"],
+        ["A4", "new", "3", null],
+      ],
+    );
+  });
+
+  it("blocks a qty change on an item the locked RAB holds", () => {
+    const plan = planBoqImport(
+      [
+        { row: 2, code: "A1", name: "ONE", dimension: "", qty: "9" },
+        { row: 3, code: "A2", name: "TWO NEW", dimension: "", qty: "4" },
+        { row: 4, code: "A3", name: "THREE", dimension: "", qty: "1" },
+      ],
+      [
+        { id: "i1", code: "A1", name: "ONE", dimension: "", makeQty: "2" },
+        { id: "i2", code: "A2", name: "TWO", dimension: "", makeQty: "4" },
+        { id: "i3", code: "A3", name: "THREE", dimension: "", makeQty: null },
+      ],
+      new Set(["i1", "i2"]),
+    );
+    assert.deepEqual(
+      plan.map((p) => [p.code, p.status, p.qtyBlocked !== null]),
+      [
+        ["A1", "changed", true],
+        ["A2", "changed", false],
+        ["A3", "changed", false],
       ],
     );
   });

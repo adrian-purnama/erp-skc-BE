@@ -60,6 +60,8 @@ export type ProjectQuotationLineOutDto = {
   costUnitPrice: string;
   unitPrice: string;
   priceOverridden: boolean;
+  /** False while no locked RAB costs this line: no cost, the price is typed. */
+  costKnown: boolean;
   lineTotal: string;
   /** Issued: snapshot. Draft: the shop drawing item's current category. */
   category: string | null;
@@ -80,7 +82,10 @@ export type ProjectQuotationSectionOutDto = {
 };
 
 export type ProjectQuotationTotalsOutDto = {
+  /** Σ known line costs. */
   costTotal: string;
+  /** Every line has a RAB cost; otherwise costTotal and margin are partial. */
+  costComplete: boolean;
   subtotal: string;
   discountAmount: string;
   /** Subtotal after discount (DPP). */
@@ -118,7 +123,8 @@ export type ProjectQuotationSummaryOutDto = {
   revision: number;
   quotationNumber: string;
   status: ProjectQuotationStatusDto;
-  rabRevision: number;
+  /** RAB revision the lines were costed from; null = priced by hand before the RAB was locked. */
+  rabRevision: number | null;
   grandTotal: string;
   createdAt: string | null;
   createdBy: ProjectRabUserRefOutDto | null;
@@ -130,7 +136,8 @@ export type ProjectQuotationSummaryOutDto = {
 
 /** An issued / superseded / won quotation compared with today's RAB. */
 export type QuotationRabRiskOutDto = {
-  currentRabRevision: number;
+  /** Null while no RAB is locked. */
+  currentRabRevision: number | null;
   outdated: boolean;
   costNow: string | null;
   marginNow: string | null;
@@ -230,7 +237,8 @@ export type ProjectQuotationOverviewOutDto = {
   projectId: string;
   rabStatus: "none" | "draft" | "locked";
   rabChangeDraftOpen: boolean;
-  currentRabRevision: number;
+  /** Null while no RAB is locked (quotations are priced by hand). */
+  currentRabRevision: number | null;
   /** Null when a draft can be created; otherwise why not. */
   createBlockedReason: string | null;
   revisions: ProjectQuotationSummaryOutDto[];

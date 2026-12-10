@@ -9,6 +9,21 @@ import { auditedModel } from "../core/audit/auditedModel";
 export const SHOP_DRAWING_MAKE_TYPES = ["inhouse", "subcon", "outsource"] as const;
 export type ShopDrawingMakeType = (typeof SHOP_DRAWING_MAKE_TYPES)[number];
 
+/** The item's files that can get a PIC: the drawing and File Produksi. */
+export const SHOP_DRAWING_FILE_KINDS = ["drawing", "production"] as const;
+export type ShopDrawingFileKind = (typeof SHOP_DRAWING_FILE_KINDS)[number];
+
+/**
+ * Optional plan for one file of the item: who prepares it and when.
+ * Realization is the first upload of that file (not stored here).
+ */
+export interface ShopDrawingFilePlanInterface {
+  picUserId?: Types.ObjectId | null;
+  /** YYYY-MM-DD (Jakarta) or null. */
+  plannedStart?: string | null;
+  plannedFinish?: string | null;
+}
+
 export interface ProjectShopDrawingItemInterface {
   projectId: Types.ObjectId;
   /** Kode, e.g. "SA1"; shown as `{code}-{name}`. */
@@ -24,6 +39,8 @@ export interface ProjectShopDrawingItemInterface {
   makeType?: ShopDrawingMakeType;
   /** Outsource only: pcs to make (no BOQ to hold it). */
   makeQty?: string | null;
+  drawingPlan?: ShopDrawingFilePlanInterface;
+  productionPlan?: ShopDrawingFilePlanInterface;
   createdBy?: Types.ObjectId;
   isDeleted: boolean;
   deletedAt?: Date | null;
@@ -31,6 +48,15 @@ export interface ProjectShopDrawingItemInterface {
   createdAt?: Date;
   updatedAt?: Date;
 }
+
+const filePlanSchema = new Schema<ShopDrawingFilePlanInterface>(
+  {
+    picUserId: { type: Schema.Types.ObjectId, ref: "User", default: null },
+    plannedStart: { type: String, default: null },
+    plannedFinish: { type: String, default: null },
+  },
+  { _id: false },
+);
 
 const projectShopDrawingItemSchema = new Schema<ProjectShopDrawingItemInterface>(
   {
@@ -76,6 +102,8 @@ const projectShopDrawingItemSchema = new Schema<ProjectShopDrawingItemInterface>
       default: "inhouse",
     },
     makeQty: { type: String, trim: true, default: null },
+    drawingPlan: { type: filePlanSchema, default: undefined },
+    productionPlan: { type: filePlanSchema, default: undefined },
     createdBy: {
       type: Schema.Types.ObjectId,
       ref: "User",
@@ -104,6 +132,16 @@ projectShopDrawingItemSchema.index(
     unique: true,
     partialFilterExpression: { isDeleted: false, code: { $gt: "" } },
   },
+);
+
+/** My Work / Team Tracking: items where someone is PIC of a file. */
+projectShopDrawingItemSchema.index(
+  { "drawingPlan.picUserId": 1 },
+  { partialFilterExpression: { "drawingPlan.picUserId": { $type: "objectId" } } },
+);
+projectShopDrawingItemSchema.index(
+  { "productionPlan.picUserId": 1 },
+  { partialFilterExpression: { "productionPlan.picUserId": { $type: "objectId" } } },
 );
 
 /** Live items of a project in list order. */

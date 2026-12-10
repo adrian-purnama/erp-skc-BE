@@ -25,15 +25,21 @@ export type PlannerLine = {
   costUnitPrice: string;
   unitPrice: string;
   priceOverridden: boolean;
+  /** False while no locked RAB costs this line: costUnitPrice is 0 and the price is typed. */
+  costKnown: boolean;
 };
 
-export type SeedBoq = BoqLike & {
+/** A live shop drawing item to quote: its qty, and the BOQ a locked RAB costs it by. */
+export type SeedItem = {
   shopDrawingItemId: string;
-  shopDrawingFileId: string;
+  /** The item's current drawing file, when one is uploaded. */
+  shopDrawingFileId?: string;
   /** Kode; lines are ordered by it, then by name. */
   itemCode?: string;
   itemName: string;
-  fileVersion: number;
+  makeQty: string;
+  /** The item's counted BOQ (current drawing), when it has one. */
+  boq?: Omit<BoqLike, "makeQty">;
 };
 
 export type SeedRabLine = {
@@ -66,7 +72,10 @@ export type ResolvedQuotationCharge = QuotationCharge & { sign: "add" | "deduct"
 export type QuotationChargeTotal = ResolvedQuotationCharge & { amount: string };
 
 export type QuotationTotals = {
+  /** Σ known line costs; see costComplete. */
   costTotal: string;
+  /** Every line has a RAB cost, so costTotal and margin mean something. */
+  costComplete: boolean;
   subtotal: string;
   discountAmount: string;
   taxBase: string;
@@ -120,8 +129,9 @@ export function quotationNumber(projectNumber: string, revision: number): string
   return `QUO/${projectNumber}/R${revision}`;
 }
 
-export function boqLineKey(shopDrawingFileId: string): string {
-  return `boq:${shopDrawingFileId}`;
+/** One quotation line per shop drawing item. Lines saved before were `boq:<fileId>`. */
+export function itemLineKey(shopDrawingItemId: string): string {
+  return `item:${shopDrawingItemId}`;
 }
 
 function rupiah(d: Decimal): string {
@@ -140,7 +150,7 @@ export function sellPriceFromCost(costUnitPrice: string, markupPercent: string):
  * needed unit. `priceByKey` already carries the rounding-waste share.
  */
 export function boqUnitCost(
-  boq: BoqLike,
+  boq: Omit<BoqLike, "makeQty">,
   priceByKey: Map<string, string>,
   plan?: RabUomPlan,
 ): string {
@@ -173,14 +183,17 @@ function costPerNeededUnit(line: SeedRabLine, unitPrice: string): string {
 }
 
 /**
- * Build quotation lines from live BOQs + locked RAB prices. Descriptions, UOM
- * and user-typed prices carry over from `previous` by key. Labour on a shop
- * drawing item is spread over that item's units; the rest (project-wide, or an
- * item with no quoted drawing) becomes one labour line.
+ * One line per live item with a qty (item qty, the same qty its BOQ uses).
+ * With no locked RAB (`rabLines` null) nothing is costed and prices are typed.
+ * With one, an item is costed by its BOQ materials plus its own labour spread
+ * over its units; an item with neither stays unpriced. Descriptions, UOM and
+ * typed prices carry over from `previous` by key, else by item (older
+ * revisions keyed lines by drawing file). Project-wide labour, or labour on an
+ * item that is not quoted, becomes one labour line.
  */
 export function buildSeedLines(input: {
-  boqs: SeedBoq[];
-  rabLines: SeedRabLine[];
+  items: SeedItem[];
+  rabLines: SeedRabLine[] | null;
   markupPercent: string;
   previous?: PlannerLine[];
   plan?: RabUomPlan;
@@ -192,7 +205,7 @@ export function buildSeedLines(input: {
   const factor = new Decimal(input.chargeFactor ?? "1");
   const priceByKey = new Map<string, string>();
   const labourByItem = new Map<string, Decimal>();
-  for (const line of input.rabLines) {
+  for (const line of input.rabLines ?? []) {
     if (!line.unitPrice) continue;
     if (line.origin === "labour") {
       const itemId = line.shopDrawingItemId ?? "";
@@ -214,49 +227,28 @@ export function buildSeedLines(input: {
     );
   }
 
-  const prevByKey = new Map((input.previous ?? []).map((l) => [l.key, l]));
-  const boqsPerItem = new Map<string, number>();
-  const unitsPerItem = new Map<string, Decimal>();
-  for (const boq of input.boqs) {
-    boqsPerItem.set(
-      boq.shopDrawingItemId,
-      (boqsPerItem.get(boq.shopDrawingItemId) ?? 0) + 1,
-    );
-    unitsPerItem.set(
-      boq.shopDrawingItemId,
-      (unitsPerItem.get(boq.shopDrawingItemId) ?? new Decimal(0)).add(
-        parseQtyDecimal(boq.makeQty),
-      ),
-    );
-  }
+  const quoted = input.items.filter((i) => parseQtyDecimal(i.makeQty).gt(0));
+  const quotedIds = new Set(quoted.map((i) => i.shopDrawingItemId));
+
   let labourCost = new Decimal(0);
   let hasLabour = false;
   for (const [itemId, cost] of labourByItem) {
-    const units = unitsPerItem.get(itemId);
-    if (itemId && units && !units.isZero()) continue;
+    if (itemId && quotedIds.has(itemId)) continue;
     hasLabour = true;
     labourCost = labourCost.add(cost);
   }
-  const labourPerUnit = (itemId: string): Decimal => {
-    const cost = labourByItem.get(itemId);
-    const units = unitsPerItem.get(itemId);
-    if (!cost || !units || units.isZero()) return new Decimal(0);
-    return cost.div(units);
-  };
 
-  const sorted = [...input.boqs].sort((a, b) => {
-    const byCode = (a.itemCode ?? "").localeCompare(b.itemCode ?? "", undefined, {
-      numeric: true,
-    });
-    if (byCode !== 0) return byCode;
-    const byName = a.itemName.localeCompare(b.itemName);
-    if (byName !== 0) return byName;
-    return a.fileVersion - b.fileVersion;
-  });
-
-  const out: PlannerLine[] = [];
+  const prevByKey = new Map((input.previous ?? []).map((l) => [l.key, l]));
+  const prevByItem = new Map<string, PlannerLine>();
+  for (const l of input.previous ?? []) {
+    if (l.kind === "item" && l.shopDrawingItemId && !prevByItem.has(l.shopDrawingItemId)) {
+      prevByItem.set(l.shopDrawingItemId, l);
+    }
+  }
   const carry = (line: PlannerLine): PlannerLine => {
-    const prev = prevByKey.get(line.key);
+    const prev =
+      prevByKey.get(line.key) ??
+      (line.shopDrawingItemId ? prevByItem.get(line.shopDrawingItemId) : undefined);
     if (!prev) return line;
     return {
       ...line,
@@ -268,28 +260,41 @@ export function buildSeedLines(input: {
     };
   };
 
-  for (const boq of sorted) {
-    const costUnitPrice = formatDecimal(
-      parseQtyDecimal(boqUnitCost(boq, priceByKey, input.plan)).add(
-        labourPerUnit(boq.shopDrawingItemId),
-      ),
-    );
-    const description =
-      (boqsPerItem.get(boq.shopDrawingItemId) ?? 0) > 1
-        ? `${boq.itemName} (v${boq.fileVersion})`
-        : boq.itemName;
+  const sorted = [...quoted].sort((a, b) => {
+    const byCode = (a.itemCode ?? "").localeCompare(b.itemCode ?? "", undefined, {
+      numeric: true,
+    });
+    if (byCode !== 0) return byCode;
+    return a.itemName.localeCompare(b.itemName);
+  });
+
+  const out: PlannerLine[] = [];
+  for (const item of sorted) {
+    const units = parseQtyDecimal(item.makeQty);
+    const labour = labourByItem.get(item.shopDrawingItemId);
+    const costKnown = input.rabLines !== null && (Boolean(item.boq) || Boolean(labour));
+    let costUnitPrice = "0";
+    if (costKnown) {
+      const materials = item.boq
+        ? parseQtyDecimal(boqUnitCost(item.boq, priceByKey, input.plan))
+        : new Decimal(0);
+      costUnitPrice = formatDecimal(
+        materials.add(labour ? labour.div(units) : new Decimal(0)),
+      );
+    }
     out.push(
       carry({
-        key: boqLineKey(boq.shopDrawingFileId),
+        key: itemLineKey(item.shopDrawingItemId),
         kind: "item",
-        shopDrawingItemId: boq.shopDrawingItemId,
-        shopDrawingFileId: boq.shopDrawingFileId,
-        description,
-        qty: formatDecimal(parseQtyDecimal(boq.makeQty)),
+        shopDrawingItemId: item.shopDrawingItemId,
+        ...(item.shopDrawingFileId ? { shopDrawingFileId: item.shopDrawingFileId } : {}),
+        description: item.itemName,
+        qty: formatDecimal(units),
         uom: DEFAULT_ITEM_UOM,
         costUnitPrice,
-        unitPrice: sellPriceFromCost(costUnitPrice, input.markupPercent),
+        unitPrice: costKnown ? sellPriceFromCost(costUnitPrice, input.markupPercent) : "0",
         priceOverridden: false,
+        costKnown,
       }),
     );
   }
@@ -306,6 +311,7 @@ export function buildSeedLines(input: {
         costUnitPrice,
         unitPrice: sellPriceFromCost(costUnitPrice, input.markupPercent),
         priceOverridden: false,
+        costKnown: true,
       }),
     );
   }
@@ -319,7 +325,7 @@ export function repriceLines(
   markupPercent: string,
 ): PlannerLine[] {
   return lines.map((l) =>
-    l.priceOverridden
+    l.priceOverridden || !l.costKnown
       ? l
       : { ...l, unitPrice: sellPriceFromCost(l.costUnitPrice, markupPercent) },
   );
@@ -330,15 +336,20 @@ export function lineTotal(line: { qty: string; unitPrice: string }): string {
 }
 
 export function computeTotals(input: {
-  lines: Array<{ qty: string; unitPrice: string; costUnitPrice: string }>;
+  lines: Array<{ qty: string; unitPrice: string; costUnitPrice: string; costKnown?: boolean }>;
   discountType: QuotationDiscountType;
   discountValue: string;
   charges: QuotationCharge[];
 }): QuotationTotals {
   let subtotal = new Decimal(0);
   let cost = new Decimal(0);
+  let costComplete = true;
   for (const line of input.lines) {
     subtotal = subtotal.add(lineTotal(line));
+    if (line.costKnown === false) {
+      costComplete = false;
+      continue;
+    }
     cost = cost.add(
       parseQtyDecimal(line.qty).mul(parseQtyDecimal(line.costUnitPrice)),
     );
@@ -371,6 +382,7 @@ export function computeTotals(input: {
 
   return {
     costTotal: rupiah(cost),
+    costComplete,
     subtotal: rupiah(subtotal),
     discountAmount: rupiah(discount),
     taxBase: rupiah(taxBase),
@@ -457,8 +469,9 @@ function idr(amount: string): string {
 
 /** Why winning / re-issuing this quotation needs an explicit OK. */
 export type QuotationRabRisk = {
-  currentRabRevision: number;
-  /** Priced from an older RAB revision than the current one. */
+  /** Null while the project has no locked RAB. */
+  currentRabRevision: number | null;
+  /** Priced from an older RAB revision than the current one, or by hand before the lock. */
   outdated: boolean;
   /** Current RAB cost (excl. PPN); null when the RAB has no priced line. */
   costNow: string | null;
@@ -473,18 +486,26 @@ export type QuotationRabRisk = {
  * revision, or one that now loses money, must not be won or re-issued silently.
  */
 export function quotationRabRisk(input: {
-  quotedRabRevision: number;
-  currentRabRevision: number;
+  /** Null: priced by hand before the RAB was locked. */
+  quotedRabRevision: number | null;
+  /** Null: no locked RAB yet. */
+  currentRabRevision: number | null;
   taxBase: string;
   costNow: string | null;
 }): QuotationRabRisk {
-  const outdated = input.quotedRabRevision !== input.currentRabRevision;
+  const outdated =
+    input.currentRabRevision !== null &&
+    input.quotedRabRevision !== input.currentRabRevision;
   const marginNow =
     input.costNow === null
       ? null
       : rupiah(parseQtyDecimal(input.taxBase).sub(new Decimal(input.costNow)));
   const reasons: string[] = [];
-  if (outdated) {
+  if (outdated && input.quotedRabRevision === null) {
+    reasons.push(
+      `Priced by hand before the RAB was locked; the RAB is now at rev ${input.currentRabRevision}.`,
+    );
+  } else if (outdated) {
     reasons.push(
       `Priced from RAB rev ${input.quotedRabRevision}; the RAB is now at rev ${input.currentRabRevision}.`,
     );

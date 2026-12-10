@@ -7,7 +7,7 @@ import type {
 import { formatDecimal, parseQtyDecimal } from "../utils/decimal";
 import { asRecord } from "./asRecord";
 
-const LINE_KEY = /^(boq:[a-f0-9]{24}|labour)$/;
+const LINE_KEY = /^((item|boq):[a-f0-9]{24}|labour)$/;
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 
 function decimalField(raw: unknown, field: string, max?: number): string {

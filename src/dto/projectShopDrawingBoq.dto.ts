@@ -62,7 +62,6 @@ export type ShopDrawingBoqOtherIn = {
 export type UpsertShopDrawingBoqIn = {
   shopDrawingItemId: string;
   shopDrawingFileId: string;
-  makeQty: string;
   /** YYYY-MM-DD or null when client has no mockup / not approved yet. */
   mockupApproveDate?: string | null;
   main: ShopDrawingBoqMainIn;
@@ -177,5 +176,7 @@ export type ProjectShopDrawingBoqVersionSummaryOutDto = {
 export type ProjectShopDrawingBoqItemSummaryOutDto = {
   itemId: string;
   name: string;
+  /** The item's qty: every BOQ of the item multiplies by it. Null = not set. */
+  makeQty: string | null;
   versions: ProjectShopDrawingBoqVersionSummaryOutDto[];
 };

@@ -20,6 +20,7 @@ import {
   parseCreateShopDrawingItemDto,
   parseImportBoqExcelDto,
   parseRenameShopDrawingItemDto,
+  parseSaveShopDrawingPlansDto,
 } from "../../validation/projectShopDrawing";
 import { parseUpsertShopDrawingBoqDto } from "../../validation/projectShopDrawingBoq";
 import {
@@ -48,6 +49,7 @@ import {
 import { projectRabService } from "./projectRab.service";
 import { projectShopDrawingBoqService } from "./projectShopDrawingBoq.service";
 import { projectShopDrawingService } from "./projectShopDrawing.service";
+import { saveShopDrawingPlans } from "./projectShopDrawingPlan";
 import { projectLooseFileService } from "./projectLooseFile.service";
 import { projectService } from "./project.service";
 
@@ -354,6 +356,17 @@ export class ProjectController {
           parseRenameShopDrawingItemDto(req.body),
         );
       },
+    );
+  };
+
+  saveShopDrawingPlans = async (req: Request, res: Response) => {
+    return handle(
+      res,
+      "Failed to save shop drawing PIC / plan",
+      (data: { updated: number }) =>
+        data.updated === 1 ? "1 item updated" : `${data.updated} items updated`,
+      () =>
+        saveShopDrawingPlans(parseRouteId(req.params.id), parseSaveShopDrawingPlansDto(req.body)),
     );
   };
 

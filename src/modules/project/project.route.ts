@@ -385,6 +385,13 @@ router.post(
   projectController.createShopDrawingItem,
 );
 
+router.put(
+  "/:id/shop-drawing/plans",
+  requireUser,
+  requirePermission({ key: "project.manage" }),
+  projectController.saveShopDrawingPlans,
+);
+
 router.patch(
   "/:id/shop-drawing/items/:itemId",
   requireUser,

@@ -24,7 +24,10 @@ export type ProjectQuotationDiscountType =
   (typeof PROJECT_QUOTATION_DISCOUNT_TYPES)[number];
 
 export type ProjectQuotationLine = {
-  /** `boq:<shopDrawingFileId>` for drawing items, `labour` for the labour lump sum. */
+  /**
+   * `item:<shopDrawingItemId>` per shop drawing item (`boq:<fileId>` on older
+   * revisions), `labour` for the labour lump sum.
+   */
   key: string;
   kind: ProjectQuotationLineKind;
   shopDrawingItemId?: Types.ObjectId;
@@ -38,6 +41,8 @@ export type ProjectQuotationLine = {
   unitPrice: string;
   /** True when unitPrice was typed by a user instead of cost × markup. */
   priceOverridden: boolean;
+  /** False while no locked RAB costs the line (costUnitPrice 0). Absent = true. */
+  costKnown?: boolean;
   /** Shop drawing item category, copied on issue (drafts read it live). */
   category?: string | null;
   /** Shop drawing item kode / keterangan / ukuran, copied on issue like category. */
@@ -118,8 +123,11 @@ export interface ProjectQuotationInterface {
   revision: number;
   quotationNumber: string;
   status: ProjectQuotationStatus;
-  /** Committed RAB change revision the lines were seeded from (0 = lock baseline). */
-  rabRevision: number;
+  /**
+   * Committed RAB change revision the lines were costed from (0 = lock
+   * baseline); null = priced by hand before the RAB was locked.
+   */
+  rabRevision: number | null;
   subject: string;
   markupPercent: string;
   discountType: ProjectQuotationDiscountType;
@@ -170,6 +178,7 @@ const lineSchema = new Schema(
     costUnitPrice: { type: String, required: true, trim: true },
     unitPrice: { type: String, required: true, trim: true },
     priceOverridden: { type: Boolean, required: true, default: false },
+    costKnown: { type: Boolean, required: false },
     category: { type: String, required: false, default: null, trim: true },
     code: { type: String, required: false, trim: true },
     descriptions: { type: [String], required: false, default: undefined },
@@ -232,7 +241,7 @@ const projectQuotationSchema = new Schema<ProjectQuotationInterface>(
       default: "draft",
       index: true,
     },
-    rabRevision: { type: Number, required: true, min: 0 },
+    rabRevision: { type: Number, required: false, min: 0, default: null },
     subject: { type: String, default: "", trim: true },
     markupPercent: { type: String, required: true, default: "0" },
     discountType: {

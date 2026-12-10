@@ -66,7 +66,7 @@ import {
   sellPriceFromCost,
   toRoman,
   type PlannerLine,
-  type SeedBoq,
+  type SeedItem,
 } from "./quotation.planner";
 import { getCustomerRef } from "../customer";
 import { getTermOfPayment } from "../termOfPayment";
@@ -168,6 +168,8 @@ function toPlannerLine(line: ProjectQuotationLine): PlannerLine {
     costUnitPrice: line.costUnitPrice,
     unitPrice: line.unitPrice,
     priceOverridden: line.priceOverridden === true,
+    // Lines saved before hand-priced quotations were always RAB-costed.
+    costKnown: line.costKnown !== false,
   };
 }
 
@@ -187,6 +189,7 @@ function fromPlannerLine(line: PlannerLine): ProjectQuotationLine {
     costUnitPrice: line.costUnitPrice,
     unitPrice: line.unitPrice,
     priceOverridden: line.priceOverridden,
+    costKnown: line.costKnown,
   };
 }
 
@@ -205,7 +208,7 @@ export class QuotationService {
     const won = docs.find((d) => d.status === "won");
     return {
       projectId,
-      rabStatus: gate.rab ? gate.rab.status : "none",
+      rabStatus: gate.rabStatus,
       rabChangeDraftOpen: gate.changeDraftOpen,
       currentRabRevision: gate.revision,
       createBlockedReason: won
@@ -236,7 +239,10 @@ export class QuotationService {
     return updated ?? ((await this.findById(String(doc._id))) as LeanQuotation);
   }
 
-  /** Open a new draft revision seeded from the locked RAB. */
+  /**
+   * Open a new draft revision: one line per item with a qty. Costed from the
+   * locked RAB when there is one; before that, prices are typed by hand.
+   */
   async createDraft(
     projectId: string,
     userId: string,
@@ -244,9 +250,7 @@ export class QuotationService {
     const project = await this.requireProject(projectId);
     if (!Types.ObjectId.isValid(userId)) throw new Error("Invalid user id");
     const gate = await this.rabGate(projectId);
-    if (gate.blockedReason || !gate.rab) {
-      throw new Error(gate.blockedReason ?? "RAB not found");
-    }
+    if (gate.blockedReason) throw new Error(gate.blockedReason);
 
     await this.assertNotWon(projectId);
     const projectOid = new Types.ObjectId(projectId);
@@ -267,29 +271,14 @@ export class QuotationService {
     const revision = (latest?.revision ?? 0) + 1;
 
     const markupPercent = base?.markupPercent ?? "0";
-    const seedBoqs = await this.loadSeedBoqs(projectId);
-    const lines = buildSeedLines({
-      boqs: seedBoqs,
-      rabLines: gate.rab.lines.map((l) => ({
-        key: l.key,
-        totalQty: l.totalQty,
-        exactQty: l.exactQty ?? null,
-        unitPrice: l.unitPrice ?? null,
-        origin: l.origin ?? null,
-        shopDrawingItemId: l.shopDrawingItemId
-          ? String(l.shopDrawingItemId)
-          : null,
-      })),
+    const lines = await this.seedLines(
+      projectId,
+      gate.rab,
       markupPercent,
-      previous: base?.lines.map(toPlannerLine),
-      plan: await loadRabUomPlan(seedBoqs),
-      chargeFactor: rabCostFactor(
-        sumLineTotals(gate.rab.lines),
-        gate.rab.charges ?? [],
-      ),
-    });
+      base?.lines.map(toPlannerLine),
+    );
     if (lines.length === 0) {
-      throw new Error("Locked RAB has no shop drawing items to quote");
+      throw new Error("No shop drawing item has a quantity yet: set quantities on the shop drawing list first");
     }
 
     const snapshots = await this.loadSnapshots(project);
@@ -378,36 +367,25 @@ export class QuotationService {
     return this.save(doc, { lines: lines.map(fromPlannerLine) });
   }
 
-  /** Re-seed lines from the current locked RAB, keeping user edits by key. */
+  /**
+   * Re-seed lines from today's items (and the locked RAB when there is one),
+   * keeping descriptions, UOM and typed prices.
+   */
   async resync(id: string): Promise<ProjectQuotationOutDto> {
     const doc = await this.requireDraft(id);
     const projectId = String(doc.projectId);
     const project = await this.requireProject(projectId);
     const gate = await this.rabGate(projectId);
-    if (gate.blockedReason || !gate.rab) {
-      throw new Error(gate.blockedReason ?? "RAB not found");
+    if (gate.blockedReason) throw new Error(gate.blockedReason);
+    const lines = await this.seedLines(
+      projectId,
+      gate.rab,
+      doc.markupPercent,
+      doc.lines.map(toPlannerLine),
+    );
+    if (lines.length === 0) {
+      throw new Error("No shop drawing item has a quantity yet");
     }
-    const seedBoqs = await this.loadSeedBoqs(projectId);
-    const lines = buildSeedLines({
-      boqs: seedBoqs,
-      rabLines: gate.rab.lines.map((l) => ({
-        key: l.key,
-        totalQty: l.totalQty,
-        exactQty: l.exactQty ?? null,
-        unitPrice: l.unitPrice ?? null,
-        origin: l.origin ?? null,
-        shopDrawingItemId: l.shopDrawingItemId
-          ? String(l.shopDrawingItemId)
-          : null,
-      })),
-      markupPercent: doc.markupPercent,
-      previous: doc.lines.map(toPlannerLine),
-      plan: await loadRabUomPlan(seedBoqs),
-      chargeFactor: rabCostFactor(
-        sumLineTotals(gate.rab.lines),
-        gate.rab.charges ?? [],
-      ),
-    });
     return this.save(doc, {
       rabRevision: gate.revision,
       lines: lines.map(fromPlannerLine),
@@ -424,14 +402,25 @@ export class QuotationService {
     await this.assertNotWon(projectId);
     const gate = await this.rabGate(projectId);
     if (gate.blockedReason) throw new Error(gate.blockedReason);
-    if (gate.revision !== doc.rabRevision) {
+    const quotedRevision = doc.rabRevision ?? null;
+    if (gate.revision !== quotedRevision) {
       throw new Error(
-        `RAB changed since this draft (rev ${doc.rabRevision} → ${gate.revision}); resync before issuing`,
+        quotedRevision === null
+          ? "The RAB was locked after this draft was made: resync to see its costs before issuing"
+          : gate.revision === null
+            ? "This draft was priced from a RAB that is no longer locked: resync before issuing"
+            : `RAB changed since this draft (rev ${quotedRevision} → ${gate.revision}); resync before issuing`,
       );
     }
     if (doc.lines.length === 0) throw new Error("Quotation has no lines");
     if (doc.lines.some((l) => !l.description.trim())) {
       throw new Error("Every line needs a description");
+    }
+    const unpriced = doc.lines.filter((l) => parseQtyDecimal(l.unitPrice).lte(0));
+    if (unpriced.length > 0) {
+      throw new Error(
+        `Type a price for: ${unpriced.map((l) => l.description).join(", ")}`,
+      );
     }
     if (!doc.validUntil) {
       throw new Error("Set “Valid until” before issuing: the client link expires on that date");
@@ -607,10 +596,11 @@ export class QuotationService {
   /** This quotation against today's RAB (revision and cost excl. PPN). */
   private async rabRisk(doc: LeanQuotation) {
     const projectId = String(doc.projectId);
-    const [rab, currentRabRevision] = await Promise.all([
+    const [rab, committedRevision] = await Promise.all([
       getProjectRab(projectId),
       projectRabChangeService.latestCommittedRevision(projectId),
     ]);
+    const locked = rab?.status === "locked";
     const totals = computeTotals({
       lines: doc.lines,
       discountType: doc.discountType,
@@ -618,10 +608,10 @@ export class QuotationService {
       charges: quotationCharges(doc),
     });
     return quotationRabRisk({
-      quotedRabRevision: doc.rabRevision,
-      currentRabRevision,
+      quotedRabRevision: doc.rabRevision ?? null,
+      currentRabRevision: locked ? committedRevision : null,
       taxBase: totals.taxBase,
-      costNow: rab ? rabMoney(rab.lines, rab.charges ?? []).cost : null,
+      costNow: locked ? rabMoney(rab.lines, rab.charges ?? []).cost : null,
     });
   }
 
@@ -903,68 +893,97 @@ export class QuotationService {
     return project;
   }
 
+  /**
+   * Which RAB prices a quotation: the locked one (`rab`, `revision`), or none
+   * yet (both null: prices are typed). An open RAB change blocks quoting.
+   */
   private async rabGate(projectId: string): Promise<{
     rab: LeanRab | null;
+    rabStatus: LeanRab["status"] | "none";
     changeDraftOpen: boolean;
-    revision: number;
+    revision: number | null;
     blockedReason: string | null;
   }> {
     const rab: LeanRab | null = await getProjectRab(projectId);
-    const change = await projectRabChangeService.findOpenDraft(projectId);
-    const revision =
-      await projectRabChangeService.latestCommittedRevision(projectId);
-    let blockedReason: string | null = null;
-    if (!rab || rab.status !== "locked") {
-      blockedReason = "Lock the RAB before creating a quotation";
-    } else if (change) {
-      blockedReason = "Commit or discard the open RAB change first";
-    }
-    return { rab, changeDraftOpen: Boolean(change), revision, blockedReason };
+    const locked = rab?.status === "locked";
+    const change = locked
+      ? await projectRabChangeService.findOpenDraft(projectId)
+      : null;
+    const revision = locked
+      ? await projectRabChangeService.latestCommittedRevision(projectId)
+      : null;
+    return {
+      rab: locked ? rab : null,
+      rabStatus: rab ? rab.status : "none",
+      changeDraftOpen: Boolean(change),
+      revision,
+      blockedReason: change ? "Commit or discard the open RAB change first" : null,
+    };
   }
 
-  private async loadSeedBoqs(projectId: string): Promise<SeedBoq[]> {
-    const allBoqs = await listShopDrawingBoqs(projectId);
-    // Same rule as the RAB: only each item's current file version is quoted.
-    const current = await liveCurrentFiles(projectId);
-    const boqs = filterCountedBoqs(allBoqs, current);
-
-    // Outsource items have no BOQ: quote each one with a shop drawing and a
-    // qty as its own line (cost = its labour, the vendor fee), like the RAB.
-    const withBoq = new Set(boqs.map((b) => String(b.shopDrawingItemId)));
-    const fileByItem = new Map(
-      current.map((c) => [String(c.shopDrawingItemId), c.shopDrawingFileId]),
-    );
-    const outsource = (
-      await listLiveShopDrawingItems(projectId, { makeType: "outsource", sorted: false })
-    ).flatMap((item) => {
-      const fileId = fileByItem.get(item.id);
-      if (withBoq.has(item.id) || !fileId) return [];
-      if (!item.makeQty || parseQtyDecimal(item.makeQty).lte(0)) return [];
-      return [
-        {
-          shopDrawingItemId: new Types.ObjectId(item.id),
-          shopDrawingFileId: fileId,
-          makeQty: item.makeQty,
-        },
-      ];
+  /** Lines for every live item with a qty, costed by `rab` when given. */
+  private async seedLines(
+    projectId: string,
+    rab: LeanRab | null,
+    markupPercent: string,
+    previous: PlannerLine[] | undefined,
+  ): Promise<PlannerLine[]> {
+    const items = await this.loadSeedItems(projectId);
+    const boqs = items.flatMap((i) => (i.boq ? [{ ...i.boq, makeQty: i.makeQty }] : []));
+    return buildSeedLines({
+      items,
+      rabLines: rab
+        ? rab.lines.map((l) => ({
+            key: l.key,
+            totalQty: l.totalQty,
+            exactQty: l.exactQty ?? null,
+            unitPrice: l.unitPrice ?? null,
+            origin: l.origin ?? null,
+            shopDrawingItemId: l.shopDrawingItemId
+              ? String(l.shopDrawingItemId)
+              : null,
+          }))
+        : null,
+      markupPercent,
+      previous,
+      ...(rab
+        ? {
+            plan: await loadRabUomPlan(boqs),
+            chargeFactor: rabCostFactor(sumLineTotals(rab.lines), rab.charges ?? []),
+          }
+        : {}),
     });
-    const quoted = [...boqs, ...outsource];
-    if (quoted.length === 0) return [];
+  }
 
-    const [itemById, versionById] = await Promise.all([
-      getShopDrawingItemRefs(quoted.map((b) => b.shopDrawingItemId)),
-      fileVersionsById(quoted.map((b) => b.shopDrawingFileId)),
+  /**
+   * Every live item with its qty and, when it has one, the BOQ of its current
+   * drawing (same rule as the RAB). Items made before qty moved to the item
+   * fall back to that BOQ's qty.
+   */
+  private async loadSeedItems(projectId: string): Promise<SeedItem[]> {
+    const [items, current, allBoqs] = await Promise.all([
+      listLiveShopDrawingItems(projectId, { sorted: false }),
+      liveCurrentFiles(projectId),
+      listShopDrawingBoqs(projectId),
     ]);
-
-    return quoted.map((b) => ({
-      ...b,
-      shopDrawingItemId: String(b.shopDrawingItemId),
-      shopDrawingFileId: String(b.shopDrawingFileId),
-      itemCode: itemById.get(String(b.shopDrawingItemId))?.code ?? "",
-      itemName:
-        itemById.get(String(b.shopDrawingItemId))?.name ?? "Shop drawing item",
-      fileVersion: versionById.get(String(b.shopDrawingFileId)) ?? 1,
-    }));
+    const fileByItem = new Map(
+      current.map((c) => [String(c.shopDrawingItemId), String(c.shopDrawingFileId)]),
+    );
+    const boqByItem = new Map(
+      filterCountedBoqs(allBoqs, current).map((b) => [String(b.shopDrawingItemId), b]),
+    );
+    return items.map((item): SeedItem => {
+      const boq = boqByItem.get(item.id);
+      const fileId = fileByItem.get(item.id);
+      return {
+        shopDrawingItemId: item.id,
+        ...(fileId ? { shopDrawingFileId: fileId } : {}),
+        itemCode: item.code,
+        itemName: item.name,
+        makeQty: item.makeQty ?? boq?.makeQty ?? "0",
+        ...(boq ? { boq } : {}),
+      };
+    });
   }
 
   private async loadSnapshots(project: LeanProject): Promise<Snapshots> {
@@ -1026,7 +1045,7 @@ export class QuotationService {
       revision: doc.revision,
       quotationNumber: doc.quotationNumber,
       status: doc.status,
-      rabRevision: doc.rabRevision,
+      rabRevision: doc.rabRevision ?? null,
       grandTotal: totals.grandTotal,
       createdAt: doc.createdAt ? doc.createdAt.toISOString() : null,
       createdBy: userRef(doc.createdBy),
@@ -1081,9 +1100,8 @@ export class QuotationService {
     const metas = await this.lineItemMeta(doc);
     const rabOutdated =
       doc.status === "draft" &&
-      (await projectRabChangeService.latestCommittedRevision(
-        String(doc.projectId),
-      )) !== doc.rabRevision;
+      (await this.rabGate(String(doc.projectId))).revision !==
+        (doc.rabRevision ?? null);
 
     return {
       ...this.toSummary(doc, names),
@@ -1132,6 +1150,7 @@ export class QuotationService {
         costUnitPrice: l.costUnitPrice,
         unitPrice: l.unitPrice,
         priceOverridden: l.priceOverridden === true,
+        costKnown: l.costKnown !== false,
         lineTotal: lineTotal(l),
         ...(metas[i] ?? NO_ITEM_META),
       })),

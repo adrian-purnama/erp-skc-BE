@@ -1,7 +1,9 @@
 import type { ProjectCalendarTaskOutDto } from "../../dto/projectCalendar.dto";
 import type { ProjectDocumentTaskOutDto } from "../../dto/projectDocument.dto";
+import type { ShopDrawingFileTaskOutDto } from "../../dto/projectShopDrawing.dto";
 import { projectCalendarService } from "./projectCalendar.service";
 import { projectDocumentService } from "./projectDocument.service";
+import { shopDrawingFileTasksFor } from "./projectShopDrawingPlan";
 
 /**
  * Assigned project work for to-do lists: tender document plans and calendar
@@ -21,4 +23,12 @@ export function calendarTasks(opts: {
   return projectCalendarService.assignedTasks(opts);
 }
 
-export type { ProjectCalendarTaskOutDto, ProjectDocumentTaskOutDto };
+/**
+ * Shop drawing files (drawing / File Produksi) that have a PIC, done or not
+ * (`realizedAt`). `userId` limits to one person; omit it for everyone.
+ */
+export function shopDrawingTasks(userId?: string): Promise<ShopDrawingFileTaskOutDto[]> {
+  return shopDrawingFileTasksFor(userId);
+}
+
+export type { ProjectCalendarTaskOutDto, ProjectDocumentTaskOutDto, ShopDrawingFileTaskOutDto };

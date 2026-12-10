@@ -1,5 +1,5 @@
 /** What a to-do points at. */
-export const WORK_TASK_KINDS = ["spk", "document", "event"] as const;
+export const WORK_TASK_KINDS = ["spk", "document", "event", "shopDrawing"] as const;
 export type WorkTaskKind = (typeof WORK_TASK_KINDS)[number];
 
 /**
@@ -32,7 +32,7 @@ export type WorkTaskOutDto = {
   progressPercent: number | null;
   picUserId: string | null;
   picName: string | null;
-  /** SPK id, document kind, or calendar event id. */
+  /** SPK id, document kind, calendar event id, or shop drawing item id. */
   ref: string;
 };
 

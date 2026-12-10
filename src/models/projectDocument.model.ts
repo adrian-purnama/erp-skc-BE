@@ -7,6 +7,7 @@ export const PROJECT_DOCUMENT_KINDS = [
   "bboq",
   "siteSurvey",
   "meetingMinutes",
+  "kopShopDrawing",
 ] as const;
 
 export type ProjectDocumentKind = (typeof PROJECT_DOCUMENT_KINDS)[number];

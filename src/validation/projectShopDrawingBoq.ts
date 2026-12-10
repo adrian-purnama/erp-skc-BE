@@ -302,10 +302,7 @@ export function parseUpsertShopDrawingBoqDto(
     b.shopDrawingFileId,
     "shopDrawingFileId",
   );
-  if (typeof b.makeQty !== "string") {
-    throw new Error("makeQty is required");
-  }
-  const makeQty = formatDecimal(parsePositiveDecimal(b.makeQty, "makeQty"));
+  // makeQty is not read: the BOQ takes the shop drawing item's qty.
 
   let mockupApproveDate: string | null = null;
   if (b.mockupApproveDate !== undefined && b.mockupApproveDate !== null) {
@@ -363,7 +360,6 @@ export function parseUpsertShopDrawingBoqDto(
   return {
     shopDrawingItemId,
     shopDrawingFileId,
-    makeQty,
     mockupApproveDate,
     main,
     lighting,

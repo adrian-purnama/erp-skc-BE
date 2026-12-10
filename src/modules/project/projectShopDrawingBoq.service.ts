@@ -49,6 +49,7 @@ type LeanItem = {
   projectId: Types.ObjectId;
   code?: string;
   name: string;
+  makeQty?: string | null;
   isDeleted?: boolean;
 };
 
@@ -170,10 +171,24 @@ export class ProjectShopDrawingBoqService {
       ? change.boqs
       : await ProjectShopDrawingBoqRepo.model
           .find({ projectId })
-          .select({ shopDrawingFileId: 1 })
+          .select({ shopDrawingFileId: 1, shopDrawingItemId: 1, makeQty: 1 })
           .lean()
           .exec();
     const boqFileIds = new Set(boqs.map((b) => String(b.shopDrawingFileId)));
+    const currentFileIds = new Set(
+      files.filter((f) => f.isCurrent).map((f) => String(f._id)),
+    );
+    // Qty in the open change wins (it reaches the item on commit); items
+    // made before qty moved to the item fall back to their current BOQ's.
+    const boqQtyByItem = new Map<string, string>();
+    for (const b of boqs) {
+      const id = String(b.shopDrawingItemId);
+      if (change || currentFileIds.has(String(b.shopDrawingFileId))) {
+        if (!boqQtyByItem.has(id) || currentFileIds.has(String(b.shopDrawingFileId))) {
+          boqQtyByItem.set(id, b.makeQty);
+        }
+      }
+    }
 
     return items.map((item) => {
       const itemId = String(item._id);
@@ -186,7 +201,10 @@ export class ProjectShopDrawingBoqService {
           isCurrent: Boolean(f.isCurrent),
           hasBoq: boqFileIds.has(String(f._id)),
         }));
-      return { itemId, name: shopDrawingItemLabel(item), versions };
+      const makeQty = change
+        ? (boqQtyByItem.get(itemId) ?? item.makeQty ?? null)
+        : (item.makeQty ?? boqQtyByItem.get(itemId) ?? null);
+      return { itemId, name: shopDrawingItemLabel(item), makeQty, versions };
     });
   }
 
@@ -418,12 +436,28 @@ export class ProjectShopDrawingBoqService {
       throw new Error("RAB is locked: open a change before editing BOQ");
     }
 
+    // The qty lives on the item; inside a change, the change's qty for it.
+    const draftQty = change?.boqs.find(
+      (b) => String(b.shopDrawingItemId) === input.shopDrawingItemId,
+    )?.makeQty;
+    const legacyQty = draftQty || item.makeQty
+      ? undefined
+      : ((await ProjectShopDrawingBoqRepo.model
+          .findOne({ projectId, shopDrawingFileId: input.shopDrawingFileId })
+          .select({ makeQty: 1 })
+          .lean()
+          .exec()) as { makeQty?: string } | null)?.makeQty;
+    const makeQty = draftQty ?? item.makeQty ?? legacyQty;
+    if (!makeQty) {
+      throw new Error("Set this item's quantity on the shop drawing list before writing its BOQ");
+    }
+
     if (change) {
       const fileOid = new Types.ObjectId(input.shopDrawingFileId);
       await projectRabChangeService.upsertBoqInDraft(projectId, {
         shopDrawingItemId: new Types.ObjectId(input.shopDrawingItemId),
         shopDrawingFileId: fileOid,
-        makeQty: input.makeQty,
+        makeQty,
         mockupApproveDate: input.mockupApproveDate ?? null,
         main: resolvedMain,
         lighting: resolvedLighting,
@@ -435,7 +469,7 @@ export class ProjectShopDrawingBoqService {
         projectId: new Types.ObjectId(projectId),
         shopDrawingItemId: new Types.ObjectId(input.shopDrawingItemId),
         shopDrawingFileId: fileOid,
-        makeQty: input.makeQty,
+        makeQty,
         mockupApproveDate: input.mockupApproveDate ?? null,
         main: resolvedMain,
         lighting: resolvedLighting,
@@ -454,7 +488,7 @@ export class ProjectShopDrawingBoqService {
       projectId: new Types.ObjectId(projectId),
       shopDrawingItemId: new Types.ObjectId(input.shopDrawingItemId),
       shopDrawingFileId: new Types.ObjectId(input.shopDrawingFileId),
-      makeQty: input.makeQty,
+      makeQty,
       mockupApproveDate: input.mockupApproveDate ?? null,
       main: resolvedMain,
       lighting: resolvedLighting,

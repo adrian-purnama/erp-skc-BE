@@ -78,6 +78,8 @@ export { allocateRealizationCost } from "./projectSummary.planner";
 export {
   calendarTasks,
   documentTasks,
+  shopDrawingTasks,
   type ProjectCalendarTaskOutDto,
   type ProjectDocumentTaskOutDto,
+  type ShopDrawingFileTaskOutDto,
 } from "./projectTasks";

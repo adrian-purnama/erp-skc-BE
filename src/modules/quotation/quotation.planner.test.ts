@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { rabCostFactor, rabLineKey } from "../project/projectRab.planner";
 import {
   quotationRabRisk,
-  boqLineKey,
+  itemLineKey,
   buildQuotationSections,
   buildSeedLines,
   DEFAULT_QUOTATION_CHARGES,
@@ -15,7 +15,7 @@ import {
   repriceLines,
   sellPriceFromCost,
   toRoman,
-  type SeedBoq,
+  type SeedItem,
 } from "./quotation.planner";
 
 function boq(
@@ -24,22 +24,27 @@ function boq(
   name: string,
   makeQty: string,
   lines: Array<[string, string, string]>,
-  fileVersion = 1,
-): SeedBoq {
+): SeedItem {
   return {
     shopDrawingItemId: itemId,
     shopDrawingFileId: fileId,
     itemName: name,
-    fileVersion,
     makeQty,
-    other: {
-      lines: lines.map(([m, u, q]) => ({
-        materialItemId: m,
-        itemUomId: u,
-        qtyPerUnit: q,
-      })),
+    boq: {
+      other: {
+        lines: lines.map(([m, u, q]) => ({
+          materialItemId: m,
+          itemUomId: u,
+          qtyPerUnit: q,
+        })),
+      },
     },
   };
+}
+
+/** An item with a qty but no BOQ (not costed by any RAB yet). */
+function bare(itemId: string, name: string, makeQty: string, code?: string): SeedItem {
+  return { shopDrawingItemId: itemId, itemName: name, makeQty, ...(code ? { itemCode: code } : {}) };
 }
 
 describe("quotationNumber", () => {
@@ -64,7 +69,7 @@ describe("buildSeedLines", () => {
 
   it("prices one line per BOQ plus a labour lump sum", () => {
     const lines = buildSeedLines({
-      boqs: [
+      items: [
         boq("f1", "i1", "Sign A", "2", [["m1", "u1", "3"], ["m2", "u2", "2"]]),
       ],
       rabLines,
@@ -72,7 +77,8 @@ describe("buildSeedLines", () => {
     });
     assert.equal(lines.length, 2);
     const item = lines[0]!;
-    assert.equal(item.key, boqLineKey("f1"));
+    assert.equal(item.key, itemLineKey("i1"));
+    assert.equal(item.costKnown, true);
     assert.equal(item.qty, "2");
     assert.equal(item.costUnitPrice, "400");
     assert.equal(item.unitPrice, "440");
@@ -84,7 +90,7 @@ describe("buildSeedLines", () => {
 
   it("spreads RAB charges over item and labour cost", () => {
     const lines = buildSeedLines({
-      boqs: [
+      items: [
         boq("f1", "i1", "Sign A", "2", [["m1", "u1", "3"], ["m2", "u2", "2"]]),
       ],
       rabLines,
@@ -102,7 +108,7 @@ describe("buildSeedLines", () => {
       { label: "Ongkir", kind: "fixed", rate: null, amount: "200000" },
     ]);
     const lines = buildSeedLines({
-      boqs: [
+      items: [
         boq("f1", "i1", "Sign A", "2", [["m1", "u1", "3"], ["m2", "u2", "2"]]),
       ],
       rabLines,
@@ -116,7 +122,7 @@ describe("buildSeedLines", () => {
 
   it("spreads shop drawing labour over that drawing's units", () => {
     const lines = buildSeedLines({
-      boqs: [
+      items: [
         boq("f1", "i1", "Sign A", "2", [["m1", "u1", "3"], ["m2", "u2", "2"]]),
       ],
       rabLines: [
@@ -148,7 +154,7 @@ describe("buildSeedLines", () => {
 
   it("orders drawing lines by kode (SA2 before SA10), then name", () => {
     const lines = buildSeedLines({
-      boqs: [
+      items: [
         { ...boq("f1", "i1", "Alpha", "1", [["m1", "u1", "1"]]), itemCode: "SA10" },
         { ...boq("f2", "i2", "Zulu", "1", [["m1", "u1", "1"]]), itemCode: "SA2" },
       ],
@@ -161,24 +167,112 @@ describe("buildSeedLines", () => {
     );
   });
 
-  it("suffixes version when an item has several BOQs", () => {
+  it("quotes items before any RAB: item qty, no cost, price to be typed", () => {
     const lines = buildSeedLines({
-      boqs: [
-        boq("f2", "i1", "Sign A", "1", [["m1", "u1", "1"]], 2),
-        boq("f1", "i1", "Sign A", "1", [["m1", "u1", "1"]], 1),
-      ],
-      rabLines: rabLines.slice(0, 1),
-      markupPercent: "0",
+      items: [bare("i2", "Pylon", "3", "SA2"), bare("i1", "Totem", "1", "SA1")],
+      rabLines: null,
+      markupPercent: "20",
     });
     assert.deepEqual(
-      lines.map((l) => l.description),
-      ["Sign A (v1)", "Sign A (v2)"],
+      lines.map((l) => [l.key, l.kind, l.qty, l.costKnown, l.costUnitPrice, l.unitPrice]),
+      [
+        [itemLineKey("i1"), "item", "1", false, "0", "0"],
+        [itemLineKey("i2"), "item", "3", false, "0", "0"],
+      ],
     );
+  });
+
+  it("skips items without a positive qty", () => {
+    const lines = buildSeedLines({
+      items: [bare("i1", "Totem", "0"), bare("i2", "Pylon", "2")],
+      rabLines: null,
+      markupPercent: "0",
+    });
+    assert.deepEqual(lines.map((l) => l.key), [itemLineKey("i2")]);
+  });
+
+  it("with a RAB, an item it does not cost stays unpriced next to costed ones", () => {
+    const lines = buildSeedLines({
+      items: [
+        boq("f1", "i1", "Sign A", "2", [["m1", "u1", "3"], ["m2", "u2", "2"]]),
+        bare("i2", "Extra", "5"),
+      ],
+      rabLines: rabLines.slice(0, 2),
+      markupPercent: "10",
+    });
+    assert.equal(lines.length, 2);
+    const costed = lines.find((l) => l.key === itemLineKey("i1"))!;
+    const unpriced = lines.find((l) => l.key === itemLineKey("i2"))!;
+    assert.equal(costed.costKnown, true);
+    assert.equal(costed.unitPrice, "440");
+    assert.equal(unpriced.costKnown, false);
+    assert.equal(unpriced.qty, "5");
+    assert.equal(unpriced.unitPrice, "0");
+  });
+
+  it("costs an item without a BOQ by its own labour (outsource)", () => {
+    const lines = buildSeedLines({
+      items: [bare("i1", "Vendor sign", "4")],
+      rabLines: [
+        { key: "i1:l1:u", totalQty: "1", unitPrice: "800", origin: "labour", shopDrawingItemId: "i1" },
+      ],
+      markupPercent: "0",
+    });
+    assert.equal(lines.length, 1);
+    assert.equal(lines[0]!.costKnown, true);
+    assert.equal(lines[0]!.costUnitPrice, "200");
+  });
+
+  it("keeps a price typed before the RAB and shows the RAB cost beside it", () => {
+    const before = buildSeedLines({
+      items: [bare("i1", "Sign A", "1")],
+      rabLines: null,
+      markupPercent: "0",
+    });
+    const typed = [{ ...before[0]!, unitPrice: "750", priceOverridden: true }];
+    const after = buildSeedLines({
+      items: [boq("f1", "i1", "Sign A", "1", [["m1", "u1", "1"]])],
+      rabLines: rabLines.slice(0, 1),
+      markupPercent: "50",
+      previous: typed,
+    });
+    assert.equal(after[0]!.unitPrice, "750");
+    assert.equal(after[0]!.priceOverridden, true);
+    assert.equal(after[0]!.costKnown, true);
+    assert.equal(after[0]!.costUnitPrice, "100");
+  });
+
+  it("carries edits from an old per-drawing line of the same item", () => {
+    const legacy = [
+      {
+        key: "boq:f1",
+        kind: "item" as const,
+        shopDrawingItemId: "i1",
+        shopDrawingFileId: "f1",
+        description: "Pylon sign",
+        qty: "1",
+        uom: "pcs",
+        costUnitPrice: "100",
+        unitPrice: "999",
+        priceOverridden: true,
+        costKnown: true,
+      },
+    ];
+    const next = buildSeedLines({
+      items: [boq("f2", "i1", "Sign A", "1", [["m1", "u1", "1"]])],
+      rabLines: rabLines.slice(0, 1),
+      markupPercent: "0",
+      previous: legacy,
+    });
+    assert.equal(next[0]!.key, itemLineKey("i1"));
+    assert.equal(next[0]!.description, "Pylon sign");
+    assert.equal(next[0]!.uom, "pcs");
+    assert.equal(next[0]!.unitPrice, "999");
   });
 
   it("keeps edited description and overridden price from previous lines", () => {
     const first = buildSeedLines({
-      boqs: [boq("f1", "i1", "Sign A", "1", [["m1", "u1", "1"]])],
+      items: [boq("f1", "i1", "Sign A", "1", [["m1", "u1", "1"]])],
       rabLines: rabLines.slice(0, 1),
       markupPercent: "0",
     });
@@ -186,7 +280,7 @@ describe("buildSeedLines", () => {
       { ...first[0]!, description: "Pylon sign", unitPrice: "999", priceOverridden: true },
     ];
     const next = buildSeedLines({
-      boqs: [boq("f1", "i1", "Sign A", "1", [["m1", "u1", "2"]])],
+      items: [boq("f1", "i1", "Sign A", "1", [["m1", "u1", "2"]])],
       rabLines: rabLines.slice(0, 1),
       markupPercent: "0",
       previous: edited,
@@ -199,7 +293,7 @@ describe("buildSeedLines", () => {
   it("throws when a BOQ material has no RAB price", () => {
     assert.throws(() =>
       buildSeedLines({
-        boqs: [boq("f1", "i1", "Sign A", "1", [["mX", "uX", "1"]])],
+        items: [boq("f1", "i1", "Sign A", "1", [["mX", "uX", "1"]])],
         rabLines,
         markupPercent: "0",
       }),
@@ -211,7 +305,7 @@ describe("buildSeedLines rounding waste", () => {
   it("spreads rounded-up purchase cost over drawings by need", () => {
     // 1.8 sheets needed, 2 bought at 900 → 1000 per needed sheet.
     const lines = buildSeedLines({
-      boqs: [boq("f1", "i1", "Sign A", "75", [["ply", "sheet", "0.02"]])],
+      items: [boq("f1", "i1", "Sign A", "75", [["ply", "sheet", "0.02"]])],
       rabLines: [
         { key: rabLineKey("ply", "sheet"), totalQty: "2", exactQty: "1.8", unitPrice: "900" },
       ],
@@ -222,7 +316,7 @@ describe("buildSeedLines rounding waste", () => {
 
   it("prices a non-base BOQ UOM through the plan factor", () => {
     const lines = buildSeedLines({
-      boqs: [boq("f1", "i1", "Sign A", "1", [["ply", "sheet", "1"]])],
+      items: [boq("f1", "i1", "Sign A", "1", [["ply", "sheet", "1"]])],
       rabLines: [{ key: rabLineKey("ply", "m2"), totalQty: "2.88", unitPrice: "100" }],
       markupPercent: "0",
       plan: new Map([["ply:sheet", { targetItemUomId: "m2", factor: "2.88" }]]),
@@ -235,8 +329,8 @@ describe("repriceLines", () => {
   it("leaves overridden prices alone", () => {
     const out = repriceLines(
       [
-        { key: "a", kind: "item", description: "", qty: "1", uom: "unit", costUnitPrice: "100", unitPrice: "100", priceOverridden: false },
-        { key: "b", kind: "item", description: "", qty: "1", uom: "unit", costUnitPrice: "100", unitPrice: "500", priceOverridden: true },
+        { key: "a", kind: "item", description: "", qty: "1", uom: "unit", costUnitPrice: "100", unitPrice: "100", priceOverridden: false, costKnown: true },
+        { key: "b", kind: "item", description: "", qty: "1", uom: "unit", costUnitPrice: "100", unitPrice: "500", priceOverridden: true, costKnown: true },
       ],
       "20",
     );
@@ -266,6 +360,19 @@ describe("computeTotals", () => {
     assert.equal(t.grandTotal, "2498");
     assert.equal(t.costTotal, "1800");
     assert.equal(t.margin, "450");
+  });
+
+  it("knows the cost only when every line has a RAB cost", () => {
+    const complete = computeTotals({ lines, discountType: "percent", discountValue: "0", charges: [] });
+    assert.equal(complete.costComplete, true);
+    const partial = computeTotals({
+      lines: [...lines, { qty: "1", unitPrice: "300", costUnitPrice: "0", costKnown: false }],
+      discountType: "percent",
+      discountValue: "0",
+      charges: [],
+    });
+    assert.equal(partial.costComplete, false);
+    assert.equal(partial.costTotal, "1800");
   });
 
   it("caps amount discount at subtotal", () => {
@@ -413,6 +520,19 @@ describe("quotationRabRisk", () => {
   it("has no margin while the RAB has no priced line", () => {
     const risk = quotationRabRisk({ quotedRabRevision: 1, currentRabRevision: 1, taxBase: "1000", costNow: null });
     assert.equal(risk.marginNow, null);
+    assert.deepEqual(risk.reasons, []);
+  });
+
+  it("flags a hand-priced quotation once a RAB is locked", () => {
+    const risk = quotationRabRisk({ quotedRabRevision: null, currentRabRevision: 0, taxBase: "1000", costNow: "1200" });
+    assert.equal(risk.outdated, true);
+    assert.equal(risk.reasons.length, 2);
+    assert.match(risk.reasons[0]!, /before the RAB was locked/);
+  });
+
+  it("has nothing to confirm on a hand-priced quotation while no RAB is locked", () => {
+    const risk = quotationRabRisk({ quotedRabRevision: null, currentRabRevision: null, taxBase: "1000", costNow: null });
+    assert.equal(risk.outdated, false);
     assert.deepEqual(risk.reasons, []);
   });
 });
