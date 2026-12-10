@@ -2,13 +2,18 @@ import * as bcrypt from "bcrypt";
 import type { Types } from "mongoose";
 import { deleteFileIfExists, uploadFile } from "../../core/gridfs";
 import type {
+  LinkGoogleInDto,
   ProfileOutDto,
   UpdateProfileInDto,
   UploadProfilePictureInDto,
   UploadProfilePictureOutDto,
 } from "../../dto/profile.dto";
 import { registerInDto, RegisterOutDto } from "../../dto/register.dto";
-import { LoginInDto, LoginOutDto } from "../../dto/login.dto";
+import {
+  GoogleLoginInDto,
+  LoginInDto,
+  LoginOutDto,
+} from "../../dto/login.dto";
 import {
   ResetPasswordInDto,
   ResetPasswordOutDto,
@@ -22,6 +27,7 @@ import type {
   SaveDashboardMetricsInDto,
 } from "../../dto/dashboardMetrics.dto";
 import { assertUploadFile } from "../../validation/uploadFile";
+import { verifyGoogleIdToken, type GoogleIdentity } from "../../utils/googleIdToken";
 import { signAccessToken } from "../../utils/jwt";
 import { isDuplicateKeyError } from "../../utils/shared";
 import { appConfigService } from "../appConfig";
@@ -47,12 +53,22 @@ function toProfileOut(user: {
   email?: string;
   fullName?: string;
   profilePicture?: Types.ObjectId | null;
+  googleId?: string;
+  googleEmail?: string;
 }): ProfileOutDto {
   return {
     email: user.email ?? "",
     fullName: user.fullName?.trim() ?? "",
     profilePicture: profilePictureUrl(user.profilePicture),
+    googleEmail: user.googleId ? (user.googleEmail ?? "") : null,
   };
+}
+
+async function verifyGoogle(credential: string): Promise<GoogleIdentity> {
+  if (!env.googleClientId) {
+    throw new Error("Google sign-in is not configured");
+  }
+  return verifyGoogleIdToken(credential, env.googleClientId);
 }
 
 export class AuthService {
@@ -207,6 +223,97 @@ export class AuthService {
       email: user.email!,
       jwt: token,
     };
+  }
+
+  /** Signs in the user whose account is linked to this Google account. */
+  async loginWithGoogle(input: GoogleLoginInDto): Promise<LoginOutDto> {
+    const method = "loginWithGoogle";
+
+    if (!appConfigService.openLogin) {
+      throw new Error("Login is closed, please contact admin");
+    }
+
+    const google = await verifyGoogle(input.credential);
+    const user = await UserModel.findOne({ googleId: google.sub });
+    if (!user) {
+      throw new Error(
+        "This Google account is not linked to any user. Sign in with your password, then link Google from your profile.",
+      );
+    }
+
+    if (user.isBlocked) {
+      throw new Error("User is blocked, please contact admin");
+    }
+
+    const token = signAccessToken({
+      userId: user.id,
+      email: user.email!,
+      rememberMe: input.rememberMe ?? false,
+    });
+
+    logger.debug(`User logged in with Google: ${user.email}`, this.source, method);
+
+    return {
+      email: user.email!,
+      jwt: token,
+    };
+  }
+
+  async linkGoogle(userId: string, input: LinkGoogleInDto): Promise<ProfileOutDto> {
+    const method = "linkGoogle";
+    const google = await verifyGoogle(input.credential);
+
+    const user = await UserModel.findById(userId);
+    if (!user) {
+      throw new Error("User not found");
+    }
+    if (user.googleId === google.sub) {
+      return toProfileOut(user);
+    }
+    if (user.googleId) {
+      throw new Error("Unlink your current Google account first");
+    }
+
+    const taken = await UserModel.exists({
+      googleId: google.sub,
+      _id: { $ne: user._id },
+    });
+    if (taken) {
+      throw new Error("This Google account is already linked to another user");
+    }
+
+    user.googleId = google.sub;
+    user.googleEmail = google.email;
+    try {
+      await user.save();
+    } catch (error) {
+      if (isDuplicateKeyError(error)) {
+        throw new Error("This Google account is already linked to another user");
+      }
+      throw error;
+    }
+
+    logger.debug(
+      `Google account ${google.email} linked to ${user.email}`,
+      this.source,
+      method,
+    );
+    return toProfileOut(user);
+  }
+
+  async unlinkGoogle(userId: string): Promise<ProfileOutDto> {
+    const method = "unlinkGoogle";
+    const user = await UserModel.findByIdAndUpdate(
+      userId,
+      { $unset: { googleId: 1, googleEmail: 1 } },
+      { returnDocument: "after" },
+    );
+    if (!user) {
+      throw new Error("User not found");
+    }
+
+    logger.debug(`Google account unlinked from ${user.email}`, this.source, method);
+    return toProfileOut(user);
   }
 
   async resetPassword(input: ResetPasswordInDto): Promise<ResetPasswordOutDto> {

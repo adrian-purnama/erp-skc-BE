@@ -1,4 +1,5 @@
-import type { LoginInDto } from "../dto/login.dto";
+import type { GoogleLoginInDto, LoginInDto } from "../dto/login.dto";
+import type { LinkGoogleInDto } from "../dto/profile.dto";
 import type { registerInDto } from "../dto/register.dto";
 import type { ResetPasswordInDto } from "../dto/resetPassword.dto";
 import type { SendOtpInDto } from "../dto/sendOtp.dto";
@@ -64,4 +65,23 @@ export function parseResetPasswordDto(body: unknown): ResetPasswordInDto {
     otp: parseOtp(raw),
     password: parseNewPassword(raw.password),
   };
+}
+
+function parseGoogleCredential(raw: Record<string, unknown>): string {
+  const credential =
+    typeof raw.credential === "string" ? raw.credential.trim() : "";
+  if (!credential) throw new Error("Google credential is required");
+  return credential;
+}
+
+export function parseGoogleLoginDto(body: unknown): GoogleLoginInDto {
+  const raw = asRecord(body);
+  return {
+    credential: parseGoogleCredential(raw),
+    rememberMe: raw.rememberMe === true,
+  };
+}
+
+export function parseLinkGoogleDto(body: unknown): LinkGoogleInDto {
+  return { credential: parseGoogleCredential(asRecord(body)) };
 }

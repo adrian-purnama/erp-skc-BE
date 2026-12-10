@@ -32,6 +32,14 @@ router.post(
 );
 router.post("/login", publicRoute(), authAttemptRateLimit, authController.login);
 router.post(
+  "/google/login",
+  publicRoute(),
+  authAttemptRateLimit,
+  authController.loginWithGoogle,
+);
+router.post("/google/link", requireUser, authController.linkGoogle);
+router.delete("/google/link", requireUser, authController.unlinkGoogle);
+router.post(
   "/reset-password",
   publicRoute(),
   authAttemptRateLimit,

@@ -68,6 +68,8 @@ export const env = {
   /** Sender address, e.g. no-reply@example.com; shown under the company name. */
   mailFrom: required("MAIL_FROM"),
   jwtSecret: required("JWT_SECRET"),
+  /** OAuth client id for "Sign in with Google". Unset hides the Google buttons. */
+  googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || null,
   /** Login session lifetime without "Remember me". */
   sessionTtl: duration("SESSION_TTL", "1d"),
   /** Login session lifetime with "Remember me" checked. */

@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { env } from "../../core/env";
 import { ApiResponseDto } from "../../dto/httpResponse";
 import { appConfigService } from "./AppConfig.service";
 
@@ -17,6 +18,7 @@ export class AppConfigController {
         openLogin,
         openRegister,
         firstRegister: appConfigService.firstRegister,
+        googleClientId: env.googleClientId,
       },
     } satisfies ApiResponseDto<{
       appName: string;
@@ -25,6 +27,8 @@ export class AppConfigController {
       openLogin: boolean;
       openRegister: boolean;
       firstRegister: boolean;
+      /** OAuth client id for "Sign in with Google"; null when not configured. */
+      googleClientId: string | null;
     }>);
   };
 }

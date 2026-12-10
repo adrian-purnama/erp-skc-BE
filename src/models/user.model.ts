@@ -7,6 +7,10 @@ export interface UserInterface {
   /** GridFS file id in the `public` bucket (`/media/:id`). */
   profilePicture?: Types.ObjectId | null;
   hashedPassword?: string;
+  /** Google account id (`sub`) linked for "Sign in with Google"; one user per Google account. */
+  googleId?: string;
+  /** Email of the linked Google account, shown on the profile page. */
+  googleEmail?: string;
   /** Tokens issued before this are rejected (see `isTokenRevoked`). */
   passwordChangedAt?: Date;
   isBlocked?: boolean;
@@ -42,6 +46,14 @@ const userSchema = new Schema<UserInterface>(
       type: String,
       required: true,
     },
+    googleId: {
+      type: String,
+      required: false,
+    },
+    googleEmail: {
+      type: String,
+      required: false,
+    },
     passwordChangedAt: {
       type: Date,
       required: false,
@@ -63,6 +75,12 @@ const userSchema = new Schema<UserInterface>(
     },
   },
   { timestamps: true },
+);
+
+// A Google account can be linked to at most one user (unset when unlinked).
+userSchema.index(
+  { googleId: 1 },
+  { unique: true, partialFilterExpression: { googleId: { $type: "string" } } },
 );
 
 export const UserModel = model<UserInterface>("User", userSchema);

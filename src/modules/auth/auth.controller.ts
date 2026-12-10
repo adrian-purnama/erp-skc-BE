@@ -1,10 +1,12 @@
 import { Request, Response } from "express";
 import { getUserPermissions } from "../../core/permissions/resolve.service";
 import { fail, ok } from "../../dto/httpResponse";
-import type { LoginInDto } from "../../dto/login.dto";
+import type { GoogleLoginInDto, LoginInDto } from "../../dto/login.dto";
 import { parseUpdateProfileDto } from "../../validation/profile";
 import { parseSaveDashboardMetricsDto } from "../../validation/dashboardMetrics";
 import {
+  parseGoogleLoginDto,
+  parseLinkGoogleDto,
   parseLoginDto,
   parseRegisterDto,
   parseResetPasswordDto,
@@ -54,6 +56,41 @@ export class AuthController {
       return ok(res, "Logged in successfully", data);
     } catch (error) {
       return fail(res, error, "Login failed", 401);
+    }
+  };
+
+  loginWithGoogle = async (req: Request, res: Response) => {
+    let input: GoogleLoginInDto;
+    try {
+      input = parseGoogleLoginDto(req.body);
+    } catch (error) {
+      return fail(res, error, "Login failed");
+    }
+    try {
+      const data = await this.authService.loginWithGoogle(input);
+
+      return ok(res, "Logged in successfully", data);
+    } catch (error) {
+      return fail(res, error, "Login failed", 401);
+    }
+  };
+
+  linkGoogle = async (req: Request, res: Response) => {
+    try {
+      const input = parseLinkGoogleDto(req.body);
+      const data = await this.authService.linkGoogle(String(req.user!._id), input);
+      return ok(res, "Google account linked", data);
+    } catch (error) {
+      return fail(res, error, "Failed to link Google account");
+    }
+  };
+
+  unlinkGoogle = async (req: Request, res: Response) => {
+    try {
+      const data = await this.authService.unlinkGoogle(String(req.user!._id));
+      return ok(res, "Google account unlinked", data);
+    } catch (error) {
+      return fail(res, error, "Failed to unlink Google account");
     }
   };
 
