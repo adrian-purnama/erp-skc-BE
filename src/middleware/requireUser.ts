@@ -47,3 +47,9 @@ export const requireUser: MetaHandler = async (req, res, next) => {
 };
 
 requireUser.meta = { type: "auth" };
+
+/** Id of the signed-in user, for controllers behind `requireUser`. */
+export function requestUserId(req: Request): string {
+  if (!req.user?._id) throw new Error("Unauthorized");
+  return String(req.user._id);
+}

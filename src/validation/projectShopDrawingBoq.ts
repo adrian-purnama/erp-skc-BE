@@ -17,8 +17,7 @@ import {
 } from "../models/projectShopDrawingBoq.model";
 import { formatDecimal, parsePositiveDecimal } from "../utils/decimal";
 import { parseUomFormula } from "../modules/uom";
-
-const YMD = /^\d{4}-\d{2}-\d{2}$/;
+import { YMD } from "./fields";
 
 function parseObjectId(raw: unknown, field: string): string {
   if (typeof raw !== "string" || !Types.ObjectId.isValid(raw)) {

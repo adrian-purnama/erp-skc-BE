@@ -1,9 +1,10 @@
-import type { ItemUomOutDto } from "./itemMaster.dto";
 import type {
   ProjectRabLabourExecutor,
   ProjectRabLabourRole,
   ProjectRabLineRounding,
 } from "../models/projectRab.model";
+import type { UserRefLite } from "../modules/auth";
+import type { ItemUomOutDto } from "../modules/itemMaster";
 import type { RealizationChargeInDto, RealizationChargeOutDto } from "./charge.dto";
 
 export type PatchProjectRabLineInDto = {
@@ -49,13 +50,6 @@ export type ProjectRabLabourItemOutDto = {
   uoms: ItemUomOutDto[];
 };
 
-export type ProjectRabUserRefOutDto = {
-  id: string;
-  name: string;
-  /** `/media/<id>` when loaded; omit/null when unknown. */
-  profilePicture?: string | null;
-};
-
 export type ProjectRabLineOutDto = {
   key: string;
   materialItemId: string;
@@ -79,7 +73,7 @@ export type ProjectRabLineOutDto = {
   hasTarif: boolean;
   origin: "lock" | "append" | "labour" | null;
   addedAt: string | null;
-  addedBy: ProjectRabUserRefOutDto | null;
+  addedBy: UserRefLite | null;
   addReason: string | null;
   priceEditable: boolean;
   /** Labour: shop drawing item it is costed to (null = project-wide). */
@@ -107,7 +101,7 @@ export type ProjectRabChangeDraftRefOutDto = {
   id: string;
   reason: string;
   openedAt: string;
-  openedBy: ProjectRabUserRefOutDto;
+  openedBy: UserRefLite;
 };
 
 export type ProjectRabLineChangeKind = "added" | "removed" | "changed";
@@ -172,7 +166,7 @@ export type ProjectRabMaterialChangeGroupOutDto = {
   reason: string;
   /** committedAt, or openedAt for the open draft. */
   at: string;
-  by: ProjectRabUserRefOutDto | null;
+  by: UserRefLite | null;
   materials: ProjectRabChangeBoqMaterialDiffOutDto[];
 };
 
@@ -181,7 +175,7 @@ export type ProjectRabOutDto = {
   projectId: string;
   status: "draft" | "locked";
   lockedAt: string | null;
-  lockedBy: ProjectRabUserRefOutDto | null;
+  lockedBy: UserRefLite | null;
   /** Open change draft when RAB is locked; null if none. */
   changeDraft: ProjectRabChangeDraftRefOutDto | null;
   /** Latest committed change revision; 0 if locked with no commits yet (or draft). */

@@ -11,7 +11,6 @@ import type {
   ProjectRabLabourItemOutDto,
   ProjectRabLineOutDto,
   ProjectRabOutDto,
-  ProjectRabUserRefOutDto,
   SaveProjectRabLabourProcessInDto,
 } from "../../dto/projectRab.dto";
 import type { ProjectRabChangeDetailOutDto } from "../../dto/projectRabChange.dto";
@@ -33,12 +32,15 @@ import {
   ProjectShopDrawingBoqRepo,
   type ProjectShopDrawingBoqLine,
 } from "../../models/projectShopDrawingBoq.model";
-import { todayYmdUtc } from "../../validation/itemMaster";
+import { todayYmdUtc } from "../../utils/time";
 import {
-  itemMasterService,
-  itemTarifService,
-  itemUomService,
+  getActiveItem,
+  itemIdsWithTarif,
+  listActiveItems,
+  listItemUoms,
+  listUomsOfItems,
   loadItemMeta,
+  resolveItemTarif,
 } from "../itemMaster";
 import { liveCurrentFiles } from "./projectCurrentFiles";
 import { filterCountedBoqs, sumLineTotals } from "./projectRabChange.planner";
@@ -49,7 +51,7 @@ import {
 import { assertProjectExists, shopDrawingItemLabel } from "./projectShared";
 import { projectShopDrawingBoqService } from "./projectShopDrawingBoq.service";
 import { loadRabUomPlan } from "./projectRabUomPlan";
-import { userEmailsById, userRefsById } from "../auth";
+import { userEmailsById, type UserRefLite, userRefsById } from "../auth";
 import {
   aggregateBoqLinesToRab,
   assertAllLinesPriced,
@@ -471,7 +473,7 @@ export class ProjectRabService {
     if (idx < 0) throw new Error("RAB line not found");
 
     const line = working[idx]!;
-    const tarif = await itemTarifService.resolveAsOf(
+    const tarif = await resolveItemTarif(
       String(line.materialItemId),
       todayYmdUtc(),
     );
@@ -497,8 +499,8 @@ export class ProjectRabService {
     projectId: string,
   ): Promise<ProjectRabLabourItemOutDto[]> {
     await assertProjectExists(projectId);
-    const items = await itemMasterService.listActiveItems("labour");
-    const uomsByItem = await itemUomService.listByItems(items.map((i) => i.id));
+    const items = await listActiveItems("labour");
+    const uomsByItem = await listUomsOfItems(items.map((i) => i.id));
     return items.map((item) => ({
       id: item.id,
       itemId: item.itemId,
@@ -519,14 +521,14 @@ export class ProjectRabService {
       throw new Error("Invalid user id");
     }
 
-    const item = await itemMasterService.getActiveById(input.itemId);
+    const item = await getActiveItem(input.itemId);
     if (!item) {
       throw new Error("Labour item must be an active item master item");
     }
     if (item.itemType !== "labour") {
       throw new Error("RAB labour lines must use labour item type");
     }
-    const uoms = await itemUomService.listByItem(input.itemId);
+    const uoms = await listItemUoms(input.itemId);
     if (!uoms.some((u) => u.id === input.itemUomId)) {
       throw new Error("UOM must belong to the selected labour item");
     }
@@ -883,7 +885,7 @@ export class ProjectRabService {
       ),
     );
 
-    const userRef = (id: string | null): ProjectRabUserRefOutDto | null => {
+    const userRef = (id: string | null): UserRefLite | null => {
       if (!id) return null;
       return (
         refs.get(id) ?? {
@@ -896,7 +898,7 @@ export class ProjectRabService {
 
     const [{ items: itemMeta, uoms: uomMeta }, withTarif] = await Promise.all([
       loadItemMeta(itemIds),
-      itemTarifService.itemIdsWithTarifAsOf(itemIds, asOf),
+      itemIdsWithTarif(itemIds, asOf),
     ]);
     for (const [id, meta] of itemMeta) meta.hasTarif = withTarif.has(id);
 

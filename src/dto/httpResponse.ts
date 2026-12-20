@@ -1,5 +1,6 @@
 import type { Response } from "express";
 import { logger } from "../core/logger";
+import { ForbiddenError } from "../core/errors";
 
 export interface ApiResponseDto<T = null> {
   success: boolean;
@@ -47,7 +48,7 @@ export function fail(
       data: null,
     } satisfies ApiResponseDto);
   }
-  return res.status(status).json({
+  return res.status(error instanceof ForbiddenError ? 403 : status).json({
     success: false,
     message: error instanceof Error ? error.message : fallback,
     data: null,

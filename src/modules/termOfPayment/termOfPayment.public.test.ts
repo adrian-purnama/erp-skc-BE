@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it, mock } from "node:test";
 import { Types } from "mongoose";
-import { CustomerRepo } from "../../models/customer.model";
 import { TermOfPaymentRepo } from "../../models/termOfPayment.model";
-import { getCustomerNames, getCustomerRef } from "../customer/customer.public";
 import { getTermOfPayment, listActiveTermsOfPayment } from "./termOfPayment.public";
 
 function query<T>(value: T) {
@@ -12,7 +10,6 @@ function query<T>(value: T) {
 }
 
 const T = "6ae9bd7a2e3bbc05e9139591";
-const C = "6ae9bd7a2e3bbc05e9139592";
 
 describe("term of payment public API", () => {
   afterEach(() => mock.restoreAll());
@@ -40,23 +37,5 @@ describe("term of payment public API", () => {
     });
     assert.deepEqual(await listActiveTermsOfPayment(), [{ id: T, label: "COD", isActive: true }]);
     assert.deepEqual(filters, [{ isActive: { $ne: false } }]);
-  });
-});
-
-describe("customer public API", () => {
-  afterEach(() => mock.restoreAll());
-
-  it("maps a customer and its name", async () => {
-    mock.method(CustomerRepo.model, "find", () =>
-      query([{ _id: new Types.ObjectId(C), name: "PT Maju", address: "Jl. B", npwp: "01" }]),
-    );
-    assert.deepEqual(await getCustomerRef(C), {
-      id: C,
-      name: "PT Maju",
-      address: "Jl. B",
-      npwp: "01",
-      isActive: true,
-    });
-    assert.equal((await getCustomerNames([C])).get(C), "PT Maju");
   });
 });

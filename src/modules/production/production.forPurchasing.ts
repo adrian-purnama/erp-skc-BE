@@ -1,10 +1,8 @@
 import { Types } from "mongoose";
 import { ProductionOrderRepo } from "../../models/productionOrder.model";
+import { toObjectIds } from "../../utils/ids";
 import type { ProductionForPurchasing, SpkSnapshot } from "../purchasing";
 import { assertRealizationFeeWithinHandover, directToVendorTargets } from "./vendorWork";
-
-const toObjectIds = (ids: readonly string[]) =>
-  [...new Set(ids)].filter((id) => Types.ObjectId.isValid(id)).map((id) => new Types.ObjectId(id));
 
 async function getSpk(id: string): Promise<SpkSnapshot | null> {
   if (!Types.ObjectId.isValid(id)) return null;

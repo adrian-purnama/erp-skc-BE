@@ -4,21 +4,24 @@
  * Routers are mounted from `src/index.ts` via their route files (RBAC category).
  */
 
-export { folderPathUp } from "./folderPath";
-export { itemMasterService } from "./itemMaster.service";
 export {
   labourItemIds,
   loadItemMeta,
   type ItemMeta,
   type UomMeta,
 } from "./itemMeta";
-export { itemTarifService } from "./itemTarif.service";
-export { itemUomService } from "./itemUom.service";
 export {
   assertItemUomsBelong,
+  getActiveItem,
   getItemFolderPaths,
   getItemRefs,
   getItemUomRows,
+  itemIdsWithTarif,
+  listActiveItems,
+  listItemUoms,
+  listUomsOfItems,
+  resolveItemTarif,
   type ItemRefDto,
   type ItemUomRowDto,
 } from "./itemMaster.public";
+export type { ItemUomOutDto } from "../../dto/itemMaster.dto";

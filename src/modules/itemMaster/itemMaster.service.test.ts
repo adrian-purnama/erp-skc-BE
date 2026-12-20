@@ -6,7 +6,6 @@ import {
   pad4,
   parseCreateFolderDto,
   parseCreateItemCategoryDto,
-  parseFolderCode,
   parseUpdateItemCategoryDto,
   parseUpdateItemDto,
   suggestFolderCodeFromName,
@@ -26,12 +25,6 @@ describe("itemId helpers", () => {
 });
 
 describe("folder validation", () => {
-  it("requires uppercase alphanumeric codes", () => {
-    assert.equal(parseFolderCode("raw"), "RAW");
-    assert.throws(() => parseFolderCode("raw-1"), /uppercase alphanumeric/);
-    assert.throws(() => parseFolderCode(""), /required/);
-  });
-
   it("parses create folder dto without code and title-cases the name", () => {
     const dto = parseCreateFolderDto({
       name: "raw materials",

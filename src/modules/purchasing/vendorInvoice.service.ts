@@ -1,8 +1,8 @@
 import { Types } from "mongoose";
 import { withTx } from "../../core/audit/context";
+import { allocateDocumentNumber } from "../../core/documentNumber";
 import { deleteFileIfExists, findFile, openDownload, uploadFile } from "../../core/gridfs";
 import { logger } from "../../core/logger";
-import type { ProjectRabUserRefOutDto } from "../../dto/projectRab.dto";
 import type {
   SaveVendorInvoiceInDto,
   VendorInvoiceOutDto,
@@ -19,11 +19,11 @@ import {
 } from "../../models/purchaseRealization.model";
 import { PurchasingSeqCounterModel } from "../../models/seqCounter.model";
 import { VendorInvoiceRepo, type VendorInvoiceInterface } from "../../models/vendorInvoice.model";
-import { userEmailsById } from "../auth";
-import { numberingPeriod } from "../../utils/numbering";
+import { userEmailsById, type UserRefLite } from "../auth";
 import { lineAmount } from "./purchaseOrder.planner";
 import { PURCHASING_BUCKET, purchaseOrderService, type PoActor } from "./purchaseOrder.service";
 import { checkRealizationCharges, inferChargeCategory } from "../../utils/charges";
+import { isoOrNull } from "../../utils/time";
 import { checkInvoiceLines } from "./vendorInvoice.planner";
 import { assertVendorNotOverpaid, invoiceMoneyOf, repriceVendorReceipts } from "./vendorMoney";
 import { getVendorNames } from "../vendor";
@@ -38,20 +38,11 @@ const FILE_MAX_BYTES = 15 * 1024 * 1024;
 const FILE_TYPES = /^(image\/(jpeg|png|webp|heic|heif)|application\/pdf)$/;
 const LIVE: VendorInvoiceStatusDto[] = ["draft", "posted"];
 
-function iso(d: Date | null | undefined): string | null {
-  return d ? d.toISOString() : null;
-}
-
-async function allocateNumber(): Promise<string> {
-  const parts = numberingPeriod();
-  const scopeKey = `inv:${parts.scopeKey}`;
-  const counter = await PurchasingSeqCounterModel.findOneAndUpdate(
-    { scopeKey },
-    { $inc: { nextSeq: 1 }, $setOnInsert: { scopeKey } },
-    { upsert: true, returnDocument: "after" },
-  ).exec();
-  if (!counter || counter.nextSeq < 1) throw new Error("Failed to allocate invoice number");
-  return `INV/${parts.roman}/${parts.year}/${String(counter.nextSeq).padStart(4, "0")}`;
+function allocateNumber(): Promise<string> {
+  return allocateDocumentNumber(
+    PurchasingSeqCounterModel,
+    { prefix: "INV", scope: "inv", label: "invoice" },
+  );
 }
 
 async function requireInvoice(id: string): Promise<LeanInvoice> {
@@ -253,7 +244,7 @@ export class VendorInvoiceService {
     const names = await userEmailsById(
       [doc.postedBy, doc.voidedBy, ...doc.files.map((f) => f.uploadedBy)].filter(Boolean).map(String),
     );
-    const ref = (oid: Types.ObjectId | null | undefined): ProjectRabUserRefOutDto | null =>
+    const ref = (oid: Types.ObjectId | null | undefined): UserRefLite | null =>
       oid ? { id: String(oid), name: names.get(String(oid)) ?? String(oid) } : null;
     const [lock, siblings, payments] = await Promise.all([
       doc.status === "voided" ? Promise.resolve(null) : lockingPayment(doc),
@@ -318,11 +309,11 @@ export class VendorInvoiceService {
         contentType: f.contentType,
         sizeBytes: f.sizeBytes,
         uploadedBy: ref(f.uploadedBy),
-        uploadedAt: iso(f.uploadedAt),
+        uploadedAt: isoOrNull(f.uploadedAt),
       })),
       notes: doc.notes ?? "",
       postedBy: ref(doc.postedBy),
-      voidedAt: iso(doc.voidedAt),
+      voidedAt: isoOrNull(doc.voidedAt),
       voidedBy: ref(doc.voidedBy),
       voidReason: doc.voidReason ?? "",
       lockedBy: lock ? { id: String(lock._id), number: lock.number } : null,
@@ -567,8 +558,8 @@ export class VendorInvoiceService {
         total: d.total,
         fileCount: d.files.length,
         createdBy: createdBy ? { id: createdBy, name: names.get(createdBy) ?? createdBy } : null,
-        createdAt: iso(d.createdAt),
-        postedAt: iso(d.postedAt),
+        createdAt: isoOrNull(d.createdAt),
+        postedAt: isoOrNull(d.postedAt),
       };
     });
   }

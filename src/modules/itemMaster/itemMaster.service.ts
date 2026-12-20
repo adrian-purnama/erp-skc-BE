@@ -21,12 +21,12 @@ import { env } from "../../core/env";
 import { FolderRepo, type FolderInterface } from "../../models/folder.model";
 import { ItemRepo, type ItemInterface } from "../../models/item.model";
 import { ItemSeqCounterModel } from "../../models/seqCounter.model";
+import { todayYmdUtc } from "../../utils/time";
 import {
   allocateUniqueFolderCode,
   buildItemId,
   pickTarifAsOf,
   suggestFolderCodeFromName,
-  todayYmdUtc,
 } from "../../validation/itemMaster";
 import { itemCategoryService } from "./itemCategory.service";
 import { itemTarifService } from "./itemTarif.service";

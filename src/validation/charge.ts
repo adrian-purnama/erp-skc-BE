@@ -1,19 +1,10 @@
 import type { RealizationChargeInDto } from "../dto/charge.dto";
 import { CHARGE_CATEGORIES, inferChargeCategory, type ChargeCategory } from "../utils/charges";
 import { asRecord } from "./asRecord";
+import { parseText } from "./fields";
 import { parsePositiveQty } from "./qty";
 
 const CHARGES_MAX = 20;
-
-function parseText(raw: unknown, field: string, max: number): string {
-  if (raw === undefined || raw === null) return "";
-  if (typeof raw !== "string") throw new Error(`${field} must be text`);
-  const text = raw.trim();
-  if (text.length > max) {
-    throw new Error(`${field} must be at most ${max} characters`);
-  }
-  return text;
-}
 
 /** Whole rupiah (non-negative integer), returned without leading zeros. */
 export function parseRupiah(raw: unknown, field: string): string {

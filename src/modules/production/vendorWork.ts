@@ -4,7 +4,6 @@ import type {
   ProductionHandoverOutDto,
   ProductionVendorFeeOutDto,
 } from "../../dto/production.dto";
-import type { ProjectRabUserRefOutDto } from "../../dto/projectRab.dto";
 import {
   ProductionHandoverRepo,
   type ProductionHandoverInterface,
@@ -14,8 +13,9 @@ import {
   type ProductionOrderInterface,
 } from "../../models/productionOrder.model";
 import { ProductionReportRepo } from "../../models/productionReport.model";
-import { userEmailsById } from "../auth";
+import { userEmailsById, type UserRefLite } from "../auth";
 import { formatDecimal } from "../../utils/decimal";
+import { isoOrNull } from "../../utils/time";
 import { labourItemIds, loadItemMeta } from "../itemMaster";
 import { getPurchaseOrderLines, listSpkPurchaseOrders, realizedQtyByPoLine } from "../purchasing";
 import { assertFeeWithinHandover, feeReceivableQty } from "./production.planner";
@@ -47,10 +47,6 @@ export function sendsMaterialToVendor(
   order: Pick<ProductionOrderInterface, "executor" | "role" | "sequence">,
 ): boolean {
   return hasVendorFee(order) && carriesMaterials(order);
-}
-
-function iso(d: Date | null | undefined): string | null {
-  return d ? d.toISOString() : null;
 }
 
 function feeKey(materialItemId: string, itemUomId: string): string {
@@ -215,7 +211,7 @@ export async function handoversOut(orderId: Types.ObjectId): Promise<ProductionH
   const names = await userEmailsById(
     docs.flatMap((d) => [d.createdBy, d.postedBy, d.voidedBy]).filter(Boolean).map(String),
   );
-  const ref = (oid: Types.ObjectId | null | undefined): ProjectRabUserRefOutDto | null =>
+  const ref = (oid: Types.ObjectId | null | undefined): UserRefLite | null =>
     oid ? { id: String(oid), name: names.get(String(oid)) ?? String(oid) } : null;
   return docs.map((d) => ({
     id: String(d._id),
@@ -241,10 +237,10 @@ export async function handoversOut(orderId: Types.ObjectId): Promise<ProductionH
       uploadedAt: p.uploadedAt.toISOString(),
     })),
     createdBy: ref(d.createdBy),
-    createdAt: iso(d.createdAt),
-    postedAt: iso(d.postedAt),
+    createdAt: isoOrNull(d.createdAt),
+    postedAt: isoOrNull(d.postedAt),
     postedBy: ref(d.postedBy),
-    voidedAt: iso(d.voidedAt),
+    voidedAt: isoOrNull(d.voidedAt),
     voidedBy: ref(d.voidedBy),
     voidReason: d.voidReason ?? "",
   }));

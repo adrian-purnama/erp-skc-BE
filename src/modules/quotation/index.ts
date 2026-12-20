@@ -4,11 +4,5 @@
  * Routers are mounted from `src/index.ts` via their route files (RBAC category).
  */
 
-export {
-  computeTotals,
-  quotationCharges,
-  type QuotationCharge,
-  type QuotationDiscountType,
-} from "./quotation.planner";
 export { quotationForProject } from "./quotation.forProject";
 export { getWonQuotationRef, type WonQuotationRefDto } from "./quotation.public";

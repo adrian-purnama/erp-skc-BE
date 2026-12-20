@@ -9,6 +9,7 @@ import { companyLetterhead, loadCompanyLogo } from "../appConfig";
 import {
   formatExportYmd,
   formatLongDate,
+  formatRpDigits,
   safeFilenamePart,
   splitLines,
   ymdLong,
@@ -23,10 +24,6 @@ type PdfFile = { buffer: Buffer; filename: string; contentType: string };
 type StoredFile = { gridFsId: Types.ObjectId; originalFilename: string; contentType: string };
 
 const PRINTABLE = /^image\/(jpeg|png)$/;
-
-function rupiah(digits: string): string {
-  return `Rp ${new Intl.NumberFormat("id-ID").format(Number(digits))}`;
-}
 
 function qty(value: string): string {
   return new Intl.NumberFormat("id-ID", { maximumFractionDigits: 4 }).format(Number(value));
@@ -125,20 +122,20 @@ export async function exportRealizationPdf(id: string): Promise<PdfFile> {
             l.materialName,
             qty(l.qty),
             l.uomSymbol,
-            rupiah(l.unitPrice),
-            rupiah(l.amount),
+            formatRpDigits(l.unitPrice),
+            formatRpDigits(l.amount),
           ]),
         },
     totals: vendor
       ? []
       : [
-          ["Subtotal", rupiah(r.subtotal), false],
+          ["Subtotal", formatRpDigits(r.subtotal), false],
           ...r.charges.map((c): [string, string, boolean] => [
             c.kind === "percent" ? `${c.label} (${c.rate}%)` : c.label,
-            rupiah(c.amount),
+            formatRpDigits(c.amount),
             false,
           ]),
-          ["Total", rupiah(r.total), true],
+          ["Total", formatRpDigits(r.total), true],
         ],
     remarks: [],
     notes: splitLines(r.comments),
@@ -204,22 +201,22 @@ export async function exportVendorInvoicePdf(id: string): Promise<PdfFile> {
         l.materialName,
         qty(l.qty),
         l.uomSymbol,
-        rupiah(l.unitPrice),
-        rupiah(l.amount),
+        formatRpDigits(l.unitPrice),
+        formatRpDigits(l.amount),
       ]),
     },
     totals: [
-      ["Subtotal", rupiah(inv.subtotal), false],
+      ["Subtotal", formatRpDigits(inv.subtotal), false],
       ...inv.charges.map((c): [string, string, boolean] => [
         c.kind === "percent" ? `${c.label} (${c.rate}%)` : c.label,
-        rupiah(c.amount),
+        formatRpDigits(c.amount),
         false,
       ]),
-      ["Total tagihan", rupiah(inv.total), true],
+      ["Total tagihan", formatRpDigits(inv.total), true],
     ],
     remarks: vendorPay
       ? [
-          `Status pembayaran ${inv.poNumber}: dibayar ${rupiah(vendorPay.paidTotal)} dari ${rupiah(vendorPay.owed)} terutang; sisa belum dijadwalkan ${rupiah(vendorPay.remaining)}.`,
+          `Status pembayaran ${inv.poNumber}: dibayar ${formatRpDigits(vendorPay.paidTotal)} dari ${formatRpDigits(vendorPay.owed)} terutang; sisa belum dijadwalkan ${formatRpDigits(vendorPay.remaining)}.`,
         ]
       : [],
     notes: splitLines(inv.notes),
@@ -290,9 +287,9 @@ export async function exportPaymentPdf(id: string): Promise<PdfFile> {
         inv.number,
         inv.vendorInvoiceNumber || "-",
         inv.realizationIds.map((rid) => grLabel.get(String(rid)) ?? "-").join(", "),
-        rupiah(inv.total),
+        formatRpDigits(inv.total),
       ])
-    : p.realizations.map((r, i) => [String(i + 1), r.number, ymdLong(r.purchaseDate), "-", rupiah(r.total)]);
+    : p.realizations.map((r, i) => [String(i + 1), r.number, ymdLong(r.purchaseDate), "-", formatRpDigits(r.total)]);
   const data: PurchasingDocPdfData = {
     companyName,
     letterhead,
@@ -321,7 +318,7 @@ export async function exportPaymentPdf(id: string): Promise<PdfFile> {
       align: ["center", "left", "left", "left", "right"],
       rows: rows.length > 0 ? rows : [["-", vendor ? "Tidak merujuk tagihan (mis. DP)" : "Tidak merujuk nota", "", "", ""]],
     },
-    totals: [["Jumlah dibayar", rupiah(p.amount), true]],
+    totals: [["Jumlah dibayar", formatRpDigits(p.amount), true]],
     remarks: [
       `Diajukan oleh ${p.createdBy?.name ?? "-"} · Disetujui L1: ${p.approved1By?.name ?? "-"} (${on(p.approved1At)}) · L2: ${p.approvedBy?.name ?? "-"} (${on(p.approvedAt)})`,
       ...(p.status === "cancelled" ? [`Dibatalkan: ${p.cancelReason}`] : []),

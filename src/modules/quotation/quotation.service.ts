@@ -7,7 +7,6 @@ import {
 } from "../../core/gridfs";
 import { withTx } from "../../core/audit/context";
 import { env } from "../../core/env";
-import type { ProjectRabUserRefOutDto } from "../../dto/projectRab.dto";
 import type {
   PatchProjectQuotationLineInDto,
   ProjectQuotationOutDto,
@@ -27,27 +26,30 @@ import { type ProjectRabInterface } from "../../models/projectRab.model";
 import {
   fileVersionsById,
   filterCountedBoqs,
+  findOpenRabChange,
   getProjectRab,
-  rabMoney,
   getProjectRef,
   getShopDrawingItemRefs,
+  hasLiveKerjaTambah,
+  latestRabRevision,
   listLiveShopDrawingItems,
   listShopDrawingBoqs,
   liveCurrentFiles,
   loadRabUomPlan,
   loadShopDrawingSpecs,
   markProjectWon,
-  projectRabChangeService,
   type ProjectRefDto,
   rabCostFactor,
+  rabMoney,
   sumLineTotals,
 } from "../project";
 import { logger } from "../../core/logger";
-import { getUserRef, userEmailsById } from "../auth";
+import { getUserRef, userEmailsById, type UserRefLite } from "../auth";
 import { addJakartaDays, jakartaYmdString } from "../../utils/time";
 import { appConfigService } from "../appConfig";
 import { parseQtyDecimal } from "../../utils/decimal";
 import type { DocumentLogo } from "../../utils/document/logo";
+import { toRoman } from "../../utils/document/text";
 import {
   isVerifyTokenShape,
   newVerifyToken,
@@ -58,13 +60,14 @@ import {
   buildQuotationSections,
   buildSeedLines,
   computeTotals,
+  kerjaTambahSubject,
+  mainQuotationLines,
   quotationCharges,
   quotationRabRisk,
   lineTotal,
   quotationNumber,
   repriceLines,
   sellPriceFromCost,
-  toRoman,
   type PlannerLine,
   type SeedItem,
 } from "./quotation.planner";
@@ -107,8 +110,10 @@ export class QuotationRabRiskError extends Error {
 /** New drafts start valid for this many days (editable before issuing). */
 const DEFAULT_VALID_DAYS = 30;
 
+const SAMPLE_NOT_QUOTED = "Samples have no quotation";
+
 function wonLockedMessage(won: { revision: number }): string {
-  return `Quotation R${won.revision} is won: quotations for this project are locked`;
+  return `Quotation R${won.revision} is won: quotations for this project are locked. Quote extra work as a new kerja tambah`;
 }
 
 function verifyUrlFor(token: string): string {
@@ -195,7 +200,7 @@ function fromPlannerLine(line: PlannerLine): ProjectQuotationLine {
 
 export class QuotationService {
   async overview(projectId: string): Promise<ProjectQuotationOverviewOutDto> {
-    await this.requireProject(projectId);
+    const project = await this.requireProject(projectId);
     const gate = await this.rabGate(projectId);
     const docs = (await ProjectQuotationRepo.model
       .find({ projectId: new Types.ObjectId(projectId) })
@@ -211,11 +216,14 @@ export class QuotationService {
       rabStatus: gate.rabStatus,
       rabChangeDraftOpen: gate.changeDraftOpen,
       currentRabRevision: gate.revision,
-      createBlockedReason: won
-        ? wonLockedMessage(won)
-        : hasDraft
-          ? "A draft revision is already open"
-          : gate.blockedReason,
+      createBlockedReason:
+        project.kind === "sample"
+          ? SAMPLE_NOT_QUOTED
+          : won
+            ? wonLockedMessage(won)
+            : hasDraft
+              ? "A draft revision is already open"
+              : gate.blockedReason,
       revisions: docs.map((d) => this.toSummary(d, names)),
     };
   }
@@ -251,6 +259,7 @@ export class QuotationService {
     if (!Types.ObjectId.isValid(userId)) throw new Error("Invalid user id");
     const gate = await this.rabGate(projectId);
     if (gate.blockedReason) throw new Error(gate.blockedReason);
+    if (project.kind === "sample") throw new Error(SAMPLE_NOT_QUOTED);
 
     await this.assertNotWon(projectId);
     const projectOid = new Types.ObjectId(projectId);
@@ -269,13 +278,20 @@ export class QuotationService {
       .exec()) as LeanQuotation | null;
     const base = latest?.status === "issued" ? latest : null;
     const revision = (latest?.revision ?? 0) + 1;
+    const main = await this.mainContract(project);
 
     const markupPercent = base?.markupPercent ?? "0";
     const lines = await this.seedLines(
       projectId,
       gate.rab,
       markupPercent,
-      base?.lines.map(toPlannerLine),
+      base?.lines.map(toPlannerLine) ??
+        (main
+          ? mainQuotationLines(
+              await listLiveShopDrawingItems(projectId, { sorted: false }),
+              main.won.lines.map(toPlannerLine),
+            )
+          : undefined),
     );
     if (lines.length === 0) {
       throw new Error("No shop drawing item has a quantity yet: set quantities on the shop drawing list first");
@@ -288,7 +304,16 @@ export class QuotationService {
       quotationNumber: quotationNumber(project.projectNumber, revision),
       status: "draft",
       rabRevision: gate.revision,
-      subject: base?.subject ?? "",
+      subject:
+        base?.subject ??
+        (main ? kerjaTambahSubject(project.projectNumber, main.projectName) : ""),
+      mainQuotation: main
+        ? {
+            quotationNumber: main.won.quotationNumber,
+            discountType: main.won.discountType,
+            discountValue: main.won.discountValue,
+          }
+        : null,
       markupPercent,
       discountType: base?.discountType ?? "percent",
       discountValue: base?.discountValue ?? "0",
@@ -585,6 +610,11 @@ export class QuotationService {
         "Project is released to production: the won quotation cannot be undone",
       );
     }
+    if (await hasLiveKerjaTambah(String(doc.projectId))) {
+      throw new Error(
+        "Kerja tambah was added on top of this quotation: close it before undoing the win",
+      );
+    }
     const reverted = (await ProjectQuotationRepo.findOneAndUpdate(
       { _id: doc._id, status: "won" },
       { $set: { status: "issued" }, $unset: { wonAt: 1, wonBy: 1 } },
@@ -598,7 +628,7 @@ export class QuotationService {
     const projectId = String(doc.projectId);
     const [rab, committedRevision] = await Promise.all([
       getProjectRab(projectId),
-      projectRabChangeService.latestCommittedRevision(projectId),
+      latestRabRevision(projectId),
     ]);
     const locked = rab?.status === "locked";
     const totals = computeTotals({
@@ -624,12 +654,29 @@ export class QuotationService {
     if (reasons.length > 0) throw new QuotationRabRiskError(reasons);
   }
 
-  private async assertNotWon(projectId: string): Promise<void> {
-    const won = (await ProjectQuotationRepo.model
+  private async findWon(projectId: string): Promise<LeanQuotation | null> {
+    return (await ProjectQuotationRepo.model
       .findOne({ projectId: new Types.ObjectId(projectId), status: "won" })
       .lean()
       .exec()) as LeanQuotation | null;
+  }
+
+  private async assertNotWon(projectId: string): Promise<void> {
+    const won = await this.findWon(projectId);
     if (won) throw new Error(wonLockedMessage(won));
+  }
+
+  /** Kerja tambah: the main project's name and the won quotation it adds to. */
+  private async mainContract(
+    project: LeanProject,
+  ): Promise<{ projectName: string; won: LeanQuotation } | null> {
+    if (project.kind !== "extra" || !project.parentProjectId) return null;
+    const [main, won] = await Promise.all([
+      this.requireProject(project.parentProjectId),
+      this.findWon(project.parentProjectId),
+    ]);
+    if (!won) throw new Error("The main project has no won quotation");
+    return { projectName: main.name, won };
   }
 
   private async issuerFullName(userId: string): Promise<string> {
@@ -696,6 +743,7 @@ export class QuotationService {
     const out = await this.toOut(doc);
     return {
         quotationNumber: out.quotationNumber,
+        mainQuotationNumber: out.mainQuotation?.quotationNumber ?? null,
         revision: out.revision,
         issuedAt: out.issuedAt,
         validUntil: out.validUntil,
@@ -907,10 +955,10 @@ export class QuotationService {
     const rab: LeanRab | null = await getProjectRab(projectId);
     const locked = rab?.status === "locked";
     const change = locked
-      ? await projectRabChangeService.findOpenDraft(projectId)
+      ? await findOpenRabChange(projectId)
       : null;
     const revision = locked
-      ? await projectRabChangeService.latestCommittedRevision(projectId)
+      ? await latestRabRevision(projectId)
       : null;
     return {
       rab: locked ? rab : null,
@@ -1031,7 +1079,7 @@ export class QuotationService {
   ): ProjectQuotationSummaryOutDto {
     const userRef = (
       id: Types.ObjectId | undefined,
-    ): ProjectRabUserRefOutDto | null =>
+    ): UserRefLite | null =>
       id ? { id: String(id), name: names.get(String(id)) ?? String(id) } : null;
     const totals = computeTotals({
       lines: doc.lines,
@@ -1106,6 +1154,13 @@ export class QuotationService {
     return {
       ...this.toSummary(doc, names),
       rabRisk: doc.status === "draft" ? null : await this.rabRisk(doc),
+      mainQuotation: doc.mainQuotation
+        ? {
+            quotationNumber: doc.mainQuotation.quotationNumber,
+            discountType: doc.mainQuotation.discountType,
+            discountValue: doc.mainQuotation.discountValue,
+          }
+        : null,
       subject: doc.subject ?? "",
       markupPercent: doc.markupPercent,
       discountType: doc.discountType,

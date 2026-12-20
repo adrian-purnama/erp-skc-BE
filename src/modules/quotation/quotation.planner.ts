@@ -129,6 +129,35 @@ export function quotationNumber(projectNumber: string, revision: number): string
   return `QUO/${projectNumber}/R${revision}`;
 }
 
+/** Default subject of kerja tambah: "Kerja Tambah 1 - {main project}". */
+export function kerjaTambahSubject(projectNumber: string, mainProjectName: string): string {
+  const seq = /-KT(\d+)$/.exec(projectNumber)?.[1];
+  return `Kerja Tambah${seq ? ` ${seq}` : ""} - ${mainProjectName}`;
+}
+
+/**
+ * Kerja tambah items start at the price, description and UOM the customer
+ * already agreed to: each copied item takes the main won quotation's line of
+ * the item it was copied from. Marked as typed, so cost × markup does not
+ * replace the price. Items that are new, or were not quoted, are left out.
+ */
+export function mainQuotationLines(
+  items: Array<{ id: string; sourceItemId: string | null }>,
+  mainLines: PlannerLine[],
+): PlannerLine[] {
+  const bySource = new Map(
+    mainLines.flatMap((l) =>
+      l.kind === "item" && l.shopDrawingItemId ? [[l.shopDrawingItemId, l] as const] : [],
+    ),
+  );
+  return items.flatMap((item) => {
+    const line = item.sourceItemId ? bySource.get(item.sourceItemId) : undefined;
+    return line
+      ? [{ ...line, key: itemLineKey(item.id), shopDrawingItemId: item.id, priceOverridden: true }]
+      : [];
+  });
+}
+
 /** One quotation line per shop drawing item. Lines saved before were `boq:<fileId>`. */
 export function itemLineKey(shopDrawingItemId: string): string {
   return `item:${shopDrawingItemId}`;
@@ -402,23 +431,6 @@ export type QuotationSection = {
   lineIndexes: number[];
   subtotal: string;
 };
-
-const ROMAN: Array<[number, string]> = [
-  [1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"],
-  [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"],
-];
-
-export function toRoman(n: number): string {
-  let rest = n;
-  let out = "";
-  for (const [value, numeral] of ROMAN) {
-    while (rest >= value) {
-      out += numeral;
-      rest -= value;
-    }
-  }
-  return out;
-}
 
 /**
  * Category sections for printing. Empty when no item line has a category

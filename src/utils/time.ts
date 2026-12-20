@@ -48,3 +48,13 @@ export function addJakartaDays(ymd: string, days: number): string {
   const utc = new Date(Date.UTC(y, m - 1, day + days));
   return utc.toISOString().slice(0, 10);
 }
+
+/** Today's UTC date, `YYYY-MM-DD`. Before 07:00 in Jakarta this is still yesterday there. */
+export function todayYmdUtc(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+/** A stored date as the API returns it. */
+export function isoOrNull(d: Date | null | undefined): string | null {
+  return d ? d.toISOString() : null;
+}

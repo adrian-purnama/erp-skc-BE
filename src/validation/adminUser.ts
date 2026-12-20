@@ -2,8 +2,8 @@ import type {
   CreateAdminUserDto,
   UpdateAdminUserDto,
 } from "../dto/adminUser.dto";
+import { MIN_PASSWORD_LENGTH } from "../modules/auth";
 import { normalizeEmail } from "../utils/email";
-import { MIN_PASSWORD_LENGTH } from "./auth";
 
 export function parseUpdateAdminUserDto(body: unknown): UpdateAdminUserDto {
   if (!body || typeof body !== "object") {

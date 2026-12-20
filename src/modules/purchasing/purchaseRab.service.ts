@@ -9,7 +9,6 @@ import type {
   PurchasingRabOptionOutDto,
   SavePurchaseRabInDto,
 } from "../../dto/purchasing.dto";
-import type { ProjectRabUserRefOutDto } from "../../dto/projectRab.dto";
 import {
   PurchaseRabRepo,
   type PurchaseRabInterface,
@@ -17,33 +16,25 @@ import {
 } from "../../models/purchaseRab.model";
 import { PurchaseRequestRepo } from "../../models/purchaseRequest.model";
 import { PurchasingSeqCounterModel } from "../../models/seqCounter.model";
-import { userEmailsById } from "../auth";
+import { userEmailsById, type UserRefLite } from "../auth";
 import { loadItemMeta } from "../itemMaster";
 import { formatDecimal } from "../../utils/decimal";
-import { numberingPeriod } from "../../utils/numbering";
 import { lineAmount, sumOrdered } from "./purchaseOrder.planner";
 import { liveOrderLines } from "./purchaseOrderLines";
 import { assertUomsMatch } from "./purchasing.service";
 import { checkRealizationCharges, priceStoredCharges } from "../../utils/charges";
+import { isoOrNull } from "../../utils/time";
 import { materialKey } from "./purchasing.planner";
 import { LIVE_REQUEST_STATUSES } from "./purchasing.public";
+import { allocateDocumentNumber } from "../../core/documentNumber";
 
 type LeanRab = PurchaseRabInterface & { _id: Types.ObjectId };
 
-function iso(d: Date | null | undefined): string | null {
-  return d ? d.toISOString() : null;
-}
-
-async function allocateRabNumber(): Promise<string> {
-  const parts = numberingPeriod();
-  const scopeKey = `prab:${parts.scopeKey}`;
-  const counter = await PurchasingSeqCounterModel.findOneAndUpdate(
-    { scopeKey },
-    { $inc: { nextSeq: 1 }, $setOnInsert: { scopeKey } },
-    { upsert: true, returnDocument: "after" },
-  ).exec();
-  if (!counter || counter.nextSeq < 1) throw new Error("Failed to allocate RAB number");
-  return `RAB/${parts.roman}/${parts.year}/${String(counter.nextSeq).padStart(4, "0")}`;
+function allocateRabNumber(): Promise<string> {
+  return allocateDocumentNumber(
+    PurchasingSeqCounterModel,
+    { prefix: "RAB", scope: "prab", label: "RAB" },
+  );
 }
 
 export async function requirePurchaseRab(id: string): Promise<LeanRab> {
@@ -136,7 +127,7 @@ export class PurchaseRabService {
       loadItemMeta(doc.lines.map((l) => String(l.materialItemId))),
       userEmailsById(doc.lockedBy ? [String(doc.lockedBy)] : []),
     ]);
-    const ref = (oid: Types.ObjectId | null | undefined): ProjectRabUserRefOutDto | null =>
+    const ref = (oid: Types.ObjectId | null | undefined): UserRefLite | null =>
       oid ? { id: String(oid), name: names.get(String(oid)) ?? String(oid) } : null;
     const priced = priceStoredCharges(summary!.total, doc.charges ?? []);
     return {
@@ -255,8 +246,8 @@ export class PurchaseRabService {
         lineCount: d.lines.length,
         total: rabTotal(d.lines),
         createdBy: createdBy ? { id: createdBy, name: names.get(createdBy) ?? createdBy } : null,
-        createdAt: iso(d.createdAt),
-        lockedAt: iso(d.lockedAt),
+        createdAt: isoOrNull(d.createdAt),
+        lockedAt: isoOrNull(d.lockedAt),
       };
     });
   }

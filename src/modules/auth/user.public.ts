@@ -21,10 +21,12 @@ export async function userEmailsById(
   );
 }
 
+/** Who did something, as every module's DTOs show it. */
 export type UserRefLite = {
   id: string;
   name: string;
-  profilePicture: string | null;
+  /** `/media/<id>` when loaded; omit/null when unknown. */
+  profilePicture?: string | null;
 };
 
 /** Display name + optional profile picture URL for RAB / audit user chips. */

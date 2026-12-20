@@ -1,6 +1,5 @@
 import type { Request, Response } from "express";
 import { exportRealizationPdf } from "./purchasingPdf";
-import { getUserPermissions } from "../../core/permissions/resolve.service";
 import { fail, handle } from "../../dto/httpResponse";
 import { parseRouteId } from "../../validation/parseParam";
 import {
@@ -10,14 +9,8 @@ import {
   parseSaveRealizationDto,
 } from "../../validation/purchasing";
 import { queryString } from "../../validation/query";
-import type { PoActor } from "./purchaseOrder.service";
+import { poActor } from "./poActor";
 import { purchaseRealizationService } from "./purchaseRealization.service";
-
-async function actor(req: Request): Promise<PoActor> {
-  if (!req.user?._id) throw new Error("Unauthorized");
-  const perms = await getUserPermissions(req.user);
-  return { userId: String(req.user._id), superAdmin: perms.has("*") };
-}
 
 export class PurchaseRealizationController {
   buyers = async (_req: Request, res: Response) => {
@@ -53,7 +46,7 @@ export class PurchaseRealizationController {
 
   get = async (req: Request, res: Response) => {
     return handle(res, "Failed to load nota", "Nota retrieved", async () =>
-      purchaseRealizationService.get(parseRouteId(req.params.id), await actor(req)),
+      purchaseRealizationService.get(parseRouteId(req.params.id), await poActor(req)),
     );
   };
 
@@ -62,7 +55,7 @@ export class PurchaseRealizationController {
       res,
       "Failed to save nota",
       "Nota saved",
-      async () => purchaseRealizationService.create(parseSaveRealizationDto(req.body), await actor(req)),
+      async () => purchaseRealizationService.create(parseSaveRealizationDto(req.body), await poActor(req)),
       201,
     );
   };
@@ -72,14 +65,14 @@ export class PurchaseRealizationController {
       purchaseRealizationService.update(
         parseRouteId(req.params.id),
         parseSaveRealizationDto(req.body),
-        await actor(req),
+        await poActor(req),
       ),
     );
   };
 
   remove = async (req: Request, res: Response) => {
     return handle(res, "Failed to delete nota", "Nota deleted", async () => {
-      await purchaseRealizationService.remove(parseRouteId(req.params.id), await actor(req));
+      await purchaseRealizationService.remove(parseRouteId(req.params.id), await poActor(req));
       return null;
     });
   };
@@ -89,7 +82,7 @@ export class PurchaseRealizationController {
       purchaseRealizationService.addPhotos(
         parseRouteId(req.params.id),
         Array.isArray(req.files) ? req.files : [],
-        await actor(req),
+        await poActor(req),
       ),
     );
   };
@@ -99,7 +92,7 @@ export class PurchaseRealizationController {
       purchaseRealizationService.removePhoto(
         parseRouteId(req.params.id),
         parseRouteId(req.params.photoId),
-        await actor(req),
+        await poActor(req),
       ),
     );
   };
@@ -124,7 +117,7 @@ export class PurchaseRealizationController {
 
   post = async (req: Request, res: Response) => {
     return handle(res, "Failed to post nota", "Nota posted", async () =>
-      purchaseRealizationService.post(parseRouteId(req.params.id), await actor(req)),
+      purchaseRealizationService.post(parseRouteId(req.params.id), await poActor(req)),
     );
   };
 
@@ -133,7 +126,7 @@ export class PurchaseRealizationController {
       purchaseRealizationService.void(
         parseRouteId(req.params.id),
         parseReasonDto(req.body).reason,
-        await actor(req),
+        await poActor(req),
       ),
     );
   };

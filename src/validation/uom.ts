@@ -5,13 +5,7 @@ import {
 } from "../models/uom.model";
 import { normalizeFormulas } from "../modules/uom/uomFormula";
 import { asRecord } from "./asRecord";
-
-function requireTrimmed(raw: unknown, field: string): string {
-  if (typeof raw !== "string" || !raw.trim()) {
-    throw new Error(`${field} is required`);
-  }
-  return raw.trim();
-}
+import { requireTrimmed } from "./fields";
 
 function parseDecimals(raw: unknown): number {
   if (

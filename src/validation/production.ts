@@ -18,18 +18,11 @@ import type {
 import { PRODUCTION_ORDER_STATUSES } from "../models/productionOrder.model";
 import { formatDecimal } from "../utils/decimal";
 import { asRecord } from "./asRecord";
+import { parseObjectId, parseText, YMD } from "./fields";
 import { parsePositiveQty } from "./qty";
 
-const YMD = /^\d{4}-\d{2}-\d{2}$/;
 const NOTES_MAX = 2000;
 const REASON_MAX = 500;
-
-function parseObjectId(raw: unknown, field: string): string {
-  if (typeof raw !== "string" || !Types.ObjectId.isValid(raw)) {
-    throw new Error(`${field} is required`);
-  }
-  return raw;
-}
 
 function parseOptionalYmd(raw: unknown, field: string): string | null {
   if (raw === undefined || raw === null || raw === "") return null;
@@ -52,16 +45,6 @@ function parseOptionalUserId(raw: unknown, field: string): string | null {
     throw new Error(`${field} must be a user id`);
   }
   return raw;
-}
-
-function parseText(raw: unknown, field: string, max: number): string {
-  if (raw === undefined || raw === null) return "";
-  if (typeof raw !== "string") throw new Error(`${field} must be text`);
-  const text = raw.trim();
-  if (text.length > max) {
-    throw new Error(`${field} must be at most ${max} characters`);
-  }
-  return text;
 }
 
 /** Notes are one item per line: trim each, drop empty lines. */

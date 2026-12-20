@@ -1,6 +1,7 @@
 import type { ClientSession } from "mongoose";
 import { ProjectSeqCounterModel } from "../../models/seqCounter.model";
 import { numberingPeriod } from "../../utils/numbering";
+import { formatSubProjectNumber, type SubProjectKind } from "./projectSub.planner";
 
 export type SeqAllocator = {
   next(scopeKey: string, session?: ClientSession): Promise<number>;
@@ -30,6 +31,17 @@ export const mongoSeqAllocator: SeqAllocator = {
     return updated.nextSeq;
   },
 };
+
+/** Next `-S` or `-KT` number of a main project; numbers are never reused. */
+export async function allocateSubProjectNumber(
+  parent: { _id: unknown; projectNumber: string },
+  kind: SubProjectKind,
+  session?: ClientSession,
+  allocator: SeqAllocator = mongoSeqAllocator,
+): Promise<string> {
+  const seq = await allocator.next(`${kind}:${String(parent._id)}`, session);
+  return formatSubProjectNumber(parent.projectNumber, kind, seq);
+}
 
 export async function allocateProjectNumber(opts?: {
   now?: Date;

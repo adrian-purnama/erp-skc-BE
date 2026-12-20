@@ -6,9 +6,9 @@ import type {
 } from "../dto/projectQuotation.dto";
 import { formatDecimal, parseQtyDecimal } from "../utils/decimal";
 import { asRecord } from "./asRecord";
+import { YMD } from "./fields";
 
 const LINE_KEY = /^((item|boq):[a-f0-9]{24}|labour)$/;
-const YMD = /^\d{4}-\d{2}-\d{2}$/;
 
 function decimalField(raw: unknown, field: string, max?: number): string {
   if (typeof raw !== "string" && typeof raw !== "number") {

@@ -472,6 +472,27 @@ router.delete(
 );
 
 router.get(
+  "/:id/sub-projects",
+  requireUser,
+  requirePermission({ key: "project.view" }),
+  projectController.listSubProjects,
+);
+
+router.get(
+  "/:id/combined-items",
+  requireUser,
+  requirePermission({ key: "project.view" }),
+  projectController.combinedItems,
+);
+
+router.post(
+  "/:id/sub-projects",
+  requireUser,
+  requirePermission({ key: "project.manage" }),
+  projectController.createSubProject,
+);
+
+router.get(
   "/:id/summary",
   requireUser,
   requirePermission({ key: "project.view" }),

@@ -1,14 +1,10 @@
 import type { Request, Response } from "express";
 import { handle } from "../../dto/httpResponse";
+import { requestUserId } from "../../middleware/requireUser";
 import { parseRouteId } from "../../validation/parseParam";
 import { parsePurchaseRabStatusFilter, parseSavePurchaseRabDto } from "../../validation/purchasing";
 import { queryString } from "../../validation/query";
 import { purchaseRabService } from "./purchaseRab.service";
-
-function userId(req: Request): string {
-  if (!req.user?._id) throw new Error("Unauthorized");
-  return String(req.user._id);
-}
 
 export class PurchaseRabController {
   requestable = async (_req: Request, res: Response) => {
@@ -35,7 +31,7 @@ export class PurchaseRabController {
       res,
       "Failed to create RAB",
       "RAB created",
-      () => purchaseRabService.create(parseSavePurchaseRabDto(req.body), userId(req)),
+      () => purchaseRabService.create(parseSavePurchaseRabDto(req.body), requestUserId(req)),
       201,
     );
   };
@@ -55,7 +51,7 @@ export class PurchaseRabController {
 
   lock = async (req: Request, res: Response) => {
     return handle(res, "Failed to lock RAB", "RAB locked", () =>
-      purchaseRabService.lock(parseRouteId(req.params.id), userId(req)),
+      purchaseRabService.lock(parseRouteId(req.params.id), requestUserId(req)),
     );
   };
 

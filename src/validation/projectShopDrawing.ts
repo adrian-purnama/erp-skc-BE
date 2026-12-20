@@ -8,12 +8,11 @@ import {
   type ShopDrawingMakeType,
 } from "../models/projectShopDrawingItem.model";
 import { asRecord } from "./asRecord";
-import { parseYmdDate } from "./itemMaster";
+import { parseYmdDate, YMD } from "./fields";
 import { parseOptionalPicUserId } from "./projectDocument";
 import { assertUploadFile } from "./uploadFile";
 
 const NAME_MAX = 120;
-const YMD = /^\d{4}-\d{2}-\d{2}$/;
 const CATEGORY_MAX = 80;
 const CODE_MAX = 30;
 const DIMENSION_MAX = 120;

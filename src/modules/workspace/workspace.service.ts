@@ -12,7 +12,7 @@ import type {
 } from "../../dto/workspace.dto";
 import { jakartaYmdString } from "../../utils/time";
 import { getUserDisplayNames, listAssignableUsers } from "../auth";
-import { productionService } from "../production";
+import { listSpkSummaries } from "../production";
 import {
   calendarTasks,
   documentTasks,
@@ -87,7 +87,7 @@ function ymd(iso: string): string {
 async function spkTasks(today: string, userId?: string): Promise<WorkTaskOutDto[]> {
   const lists = await Promise.all(
     OPEN_SPK_STATUSES.map((status) =>
-      productionService.listOrders(userId ? { status, assignedTo: userId } : { status }),
+      listSpkSummaries(userId ? { status, assignedTo: userId } : { status }),
     ),
   );
   return lists.flat().flatMap((o) => {

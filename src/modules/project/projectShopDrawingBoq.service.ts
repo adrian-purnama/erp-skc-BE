@@ -22,13 +22,14 @@ import { ProjectShopDrawingItemRepo } from "../../models/projectShopDrawingItem.
 import { formatDecimal, parsePositiveDecimal } from "../../utils/decimal";
 import {
   assertItemUomsBelong,
-  itemMasterService,
+  getActiveItem,
   type ItemMeta,
-  itemUomService,
+  listActiveItems,
+  listUomsOfItems,
   loadItemMeta,
   type UomMeta,
 } from "../itemMaster";
-import { uomService } from "../uom";
+import { calculateUomQty } from "../uom";
 import { collectSourceLines } from "./projectRab.planner";
 import { projectRabChangeService } from "./projectRabChange.service";
 import { rabLocked } from "./projectRabLock";
@@ -136,8 +137,8 @@ export class ProjectShopDrawingBoqService {
     projectId: string,
   ): Promise<ProjectShopDrawingBoqMaterialOutDto[]> {
     await assertProjectExists(projectId);
-    const items = await itemMasterService.listActiveItems("material");
-    const uomsByItem = await itemUomService.listByItems(items.map((i) => i.id));
+    const items = await listActiveItems("material");
+    const uomsByItem = await listUomsOfItems(items.map((i) => i.id));
     return items.map((item) => ({
       id: item.id,
       itemId: item.itemId,
@@ -584,7 +585,7 @@ export class ProjectShopDrawingBoqService {
   }
 
   private async resolveOneLine(line: ShopDrawingBoqLineIn): Promise<StoredLine> {
-    const material = await itemMasterService.getActiveById(line.materialItemId);
+    const material = await getActiveItem(line.materialItemId);
     if (!material) {
       throw new Error("Material must be an active item master item");
     }
@@ -592,7 +593,7 @@ export class ProjectShopDrawingBoqService {
       throw new Error("Shop Drawing BOQ lines must use material item type");
     }
     await assertItemUomsBelong([line], "UOM must belong to the selected material");
-    const formulaQty = uomService.calculateQty(line.formula, line.inputs);
+    const formulaQty = calculateUomQty(line.formula, line.inputs);
     const yieldQty = parsePositiveDecimal(line.yieldQty, "yieldQty");
     const qtyPerUnit = parsePositiveDecimal(formulaQty, "qtyPerUnit").div(
       yieldQty,

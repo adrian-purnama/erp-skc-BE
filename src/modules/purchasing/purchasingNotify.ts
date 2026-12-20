@@ -6,6 +6,7 @@ import {
 } from "../../models/purchaseOrder.model";
 import { PurchaseRealizationRepo } from "../../models/purchaseRealization.model";
 import { PurchaseRequestRepo } from "../../models/purchaseRequest.model";
+import { escapeHtml } from "../../utils/shared";
 import { safeNotify } from "../notification";
 import {
   realizationStatus,
@@ -24,14 +25,6 @@ export type PurchaseOrderNotifyKind =
 
 const SOURCE = "modules/purchasing/purchasingNotify.ts";
 const SANS = "-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif";
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
 
 function idStr(value: Types.ObjectId | string | null | undefined): string | null {
   if (!value) return null;

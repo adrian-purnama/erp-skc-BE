@@ -4,20 +4,10 @@ import { parseRouteId } from "../../validation/parseParam";
 import { parseApprovalLevel, parseOptionalQueryId, parsePurchaseOrderStatusFilter, parseReasonDto, parseSavePurchaseOrdersDto } from "../../validation/purchasing";
 import { parseChargeList } from "../../validation/charge";
 import { queryString } from "../../validation/query";
-import { parseRenameProjectFileDto } from "../../validation/projectDocument";
 import { asRecord } from "../../validation/asRecord";
-import { getUserPermissions } from "../../core/permissions/resolve.service";
-import {
-  exportPurchaseOrderPdf,
-  purchaseOrderService,
-  type PoActor,
-} from "./purchaseOrder.service";
-
-async function actor(req: Request): Promise<PoActor> {
-  if (!req.user?._id) throw new Error("Unauthorized");
-  const perms = await getUserPermissions(req.user);
-  return { userId: String(req.user._id), superAdmin: perms.has("*") };
-}
+import { parseRenameFileDto } from "../../validation/uploadFile";
+import { poActor } from "./poActor";
+import { exportPurchaseOrderPdf, purchaseOrderService } from "./purchaseOrder.service";
 
 export class PurchaseOrderController {
   vendors = async (_req: Request, res: Response) => {
@@ -44,7 +34,7 @@ export class PurchaseOrderController {
   /** POs the signed-in user created; a super admin gets every PO. */
   mine = async (req: Request, res: Response) => {
     return handle(res, "Failed to list PO", "PO retrieved", async () => {
-      const me = await actor(req);
+      const me = await poActor(req);
       return purchaseOrderService.list({
         createdBy: me.superAdmin ? undefined : me.userId,
         status: parsePurchaseOrderStatusFilter(queryString(req.query.status)),
@@ -58,7 +48,7 @@ export class PurchaseOrderController {
   approvals = async (req: Request, res: Response) => {
     return handle(res, "Failed to list PO", "PO retrieved", async () =>
       purchaseOrderService.list({
-        waitingOn: (await actor(req)).userId,
+        waitingOn: (await poActor(req)).userId,
         q: queryString(req.query.q),
       }),
     );
@@ -75,7 +65,7 @@ export class PurchaseOrderController {
       purchaseOrderService.setEstimates(
         parseRouteId(req.params.id),
         parseChargeList(asRecord(req.body).charges),
-        await actor(req),
+        await poActor(req),
       ),
     );
   };
@@ -87,7 +77,7 @@ export class PurchaseOrderController {
         parseRouteId(req.params.id),
         req.file,
         queryString(req.query.force) === "true",
-        await actor(req),
+        await poActor(req),
       ),
     );
   };
@@ -97,7 +87,7 @@ export class PurchaseOrderController {
       purchaseOrderService.setCurrentQuotation(
         parseRouteId(req.params.id),
         parseRouteId(req.params.fileId),
-        await actor(req),
+        await poActor(req),
       ),
     );
   };
@@ -107,8 +97,8 @@ export class PurchaseOrderController {
       purchaseOrderService.renameQuotation(
         parseRouteId(req.params.id),
         parseRouteId(req.params.fileId),
-        parseRenameProjectFileDto(req.body).originalFilename,
-        await actor(req),
+        parseRenameFileDto(req.body).originalFilename,
+        await poActor(req),
       ),
     );
   };
@@ -118,7 +108,7 @@ export class PurchaseOrderController {
       purchaseOrderService.removeQuotation(
         parseRouteId(req.params.id),
         parseRouteId(req.params.fileId),
-        await actor(req),
+        await poActor(req),
       ),
     );
   };
@@ -143,7 +133,7 @@ export class PurchaseOrderController {
 
   get = async (req: Request, res: Response) => {
     return handle(res, "Failed to load PO", "PO retrieved", async () =>
-      purchaseOrderService.get(parseRouteId(req.params.id), await actor(req)),
+      purchaseOrderService.get(parseRouteId(req.params.id), await poActor(req)),
     );
   };
 
@@ -158,7 +148,7 @@ export class PurchaseOrderController {
       res,
       "Failed to create PO",
       "PO created",
-      async () => purchaseOrderService.save(null, parseSavePurchaseOrdersDto(req.body), await actor(req)),
+      async () => purchaseOrderService.save(null, parseSavePurchaseOrdersDto(req.body), await poActor(req)),
       201,
     );
   };
@@ -168,21 +158,21 @@ export class PurchaseOrderController {
       purchaseOrderService.save(
         parseRouteId(req.params.id),
         parseSavePurchaseOrdersDto(req.body),
-        await actor(req),
+        await poActor(req),
       ),
     );
   };
 
   remove = async (req: Request, res: Response) => {
     return handle(res, "Failed to delete PO", "PO deleted", async () => {
-      await purchaseOrderService.remove(parseRouteId(req.params.id), await actor(req));
+      await purchaseOrderService.remove(parseRouteId(req.params.id), await poActor(req));
       return null;
     });
   };
 
   submit = async (req: Request, res: Response) => {
     return handle(res, "Failed to send PO for approval", "PO sent for approval", async () =>
-      purchaseOrderService.submit(parseRouteId(req.params.id), await actor(req), {
+      purchaseOrderService.submit(parseRouteId(req.params.id), await poActor(req), {
         confirmNoTax: (req.body as { confirmNoTax?: unknown } | undefined)?.confirmNoTax === true,
       }),
     );
@@ -190,7 +180,7 @@ export class PurchaseOrderController {
 
   approve = async (req: Request, res: Response) => {
     return handle(res, "Failed to approve PO", "PO approved", async () =>
-      purchaseOrderService.approve(parseRouteId(req.params.id), await actor(req)),
+      purchaseOrderService.approve(parseRouteId(req.params.id), await poActor(req)),
     );
   };
 
@@ -198,7 +188,7 @@ export class PurchaseOrderController {
     return handle(res, "Failed to reject PO", "PO rejected", async () =>
       purchaseOrderService.reject(
         parseRouteId(req.params.id),
-        await actor(req),
+        await poActor(req),
         parseReasonDto(req.body).reason,
       ),
     );
@@ -206,7 +196,7 @@ export class PurchaseOrderController {
 
   revise = async (req: Request, res: Response) => {
     return handle(res, "Failed to revise PO", "PO back to draft", async () =>
-      purchaseOrderService.revise(parseRouteId(req.params.id), await actor(req)),
+      purchaseOrderService.revise(parseRouteId(req.params.id), await poActor(req)),
     );
   };
 
@@ -214,7 +204,7 @@ export class PurchaseOrderController {
     return handle(res, "Failed to cancel PO", "PO cancelled", async () =>
       purchaseOrderService.cancel(
         parseRouteId(req.params.id),
-        await actor(req),
+        await poActor(req),
         parseReasonDto(req.body).reason,
       ),
     );

@@ -47,6 +47,8 @@ export function needsBoq(makeType: ShopDrawingMakeType): boolean {
 }
 
 export type ReadinessInput = {
+  /** False on samples: they are made without a quotation. */
+  quotationRequired: boolean;
   wonQuotation: { revision: number; quotationNumber: string } | null;
   rabStatus: "none" | "draft" | "locked";
   rabChangeOpen: boolean;
@@ -103,19 +105,23 @@ export function evaluateReadiness(input: ReadinessInput): ReadinessResult {
   });
   const readyCount = items.filter((i) => i.ready).length;
 
-  const quotationOk = input.wonQuotation !== null;
+  const quotationOk = !input.quotationRequired || input.wonQuotation !== null;
   const rabOk = input.rabStatus === "locked" && !input.rabChangeOpen;
   const itemsOk = items.length > 0 && readyCount === items.length;
 
   const checks: ProductionReadinessCheckOutDto[] = [
-    {
-      key: "quotation",
-      label: "Quotation won",
-      ok: quotationOk,
-      detail: input.wonQuotation
-        ? `${input.wonQuotation.quotationNumber} (R${input.wonQuotation.revision})`
-        : "Mark the accepted quotation revision as won",
-    },
+    ...(input.quotationRequired
+      ? [
+          {
+            key: "quotation" as const,
+            label: "Quotation won",
+            ok: quotationOk,
+            detail: input.wonQuotation
+              ? `${input.wonQuotation.quotationNumber} (R${input.wonQuotation.revision})`
+              : "Mark the accepted quotation revision as won",
+          },
+        ]
+      : []),
     {
       key: "rab",
       label: "RAB locked",

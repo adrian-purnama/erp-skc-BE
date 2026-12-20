@@ -1,6 +1,6 @@
 import { model, Schema, Types } from "mongoose";
 
-export interface Otpinterface {
+export interface OtpInterface {
     otp?: string;
     userId?: Types.ObjectId;
     email?: string;
@@ -9,7 +9,7 @@ export interface Otpinterface {
     createdAt?: Date;
 }
 
-const otpSchema = new Schema<Otpinterface>({
+const otpSchema = new Schema<OtpInterface>({
     otp: {
         type: String,
         required: true,
@@ -33,4 +33,4 @@ const otpSchema = new Schema<Otpinterface>({
     },
 });
 
-export const OtpModel = model<Otpinterface>("Otp", otpSchema);
+export const OtpModel = model<OtpInterface>("Otp", otpSchema);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Types } from "mongoose";
-import { uniqueIdsExcept } from "./ids";
+import { toObjectIds, uniqueIdsExcept } from "./ids";
 
 describe("uniqueIdsExcept", () => {
   it("dedupes ObjectIds and strings by value", () => {
@@ -18,5 +18,12 @@ describe("uniqueIdsExcept", () => {
 
   it("returns an empty list for no input", () => {
     assert.deepEqual(uniqueIdsExcept([], "x"), []);
+  });
+});
+
+describe("toObjectIds", () => {
+  it("drops empty, malformed and repeated ids", () => {
+    const id = "6ae9bd7a2e3bbc05e9139591";
+    assert.deepEqual(toObjectIds([id, null, undefined, "", "nope", id]).map(String), [id]);
   });
 });

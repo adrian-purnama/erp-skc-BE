@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
 import { VendorRepo } from "../../models/vendor.model";
+import { toObjectIds, type MaybeId } from "../../utils/ids";
 
 /** A vendor as other modules see it. `isActive` applies the vendor rule (unset = active). */
 export type VendorRefDto = {
@@ -9,13 +10,6 @@ export type VendorRefDto = {
   npwp: string;
   isActive: boolean;
 };
-
-type IdLike = Types.ObjectId | string | null | undefined;
-
-const toObjectIds = (ids: readonly IdLike[]) =>
-  [...new Set(ids.filter(Boolean).map(String))]
-    .filter((id) => Types.ObjectId.isValid(id))
-    .map((id) => new Types.ObjectId(id));
 
 type VendorLean = {
   _id: Types.ObjectId;
@@ -38,7 +32,7 @@ function toRef(doc: VendorLean): VendorRefDto {
 }
 
 /** Vendors by id (any status), keyed by id. Unknown ids are absent. */
-export async function getVendorRefs(ids: readonly IdLike[]): Promise<Map<string, VendorRefDto>> {
+export async function getVendorRefs(ids: readonly MaybeId[]): Promise<Map<string, VendorRefDto>> {
   const oids = toObjectIds(ids);
   if (oids.length === 0) return new Map();
   const docs = (await VendorRepo.model
@@ -49,12 +43,12 @@ export async function getVendorRefs(ids: readonly IdLike[]): Promise<Map<string,
   return new Map(docs.map((d) => [String(d._id), toRef(d)]));
 }
 
-export async function getVendorRef(id: IdLike): Promise<VendorRefDto | null> {
+export async function getVendorRef(id: MaybeId): Promise<VendorRefDto | null> {
   return (await getVendorRefs([id])).values().next().value ?? null;
 }
 
 /** Vendor display names by id. */
-export async function getVendorNames(ids: readonly IdLike[]): Promise<Map<string, string>> {
+export async function getVendorNames(ids: readonly MaybeId[]): Promise<Map<string, string>> {
   const refs = await getVendorRefs(ids);
   return new Map([...refs].map(([id, v]) => [id, v.name]));
 }

@@ -1,5 +1,5 @@
-import type { ProjectCustomerContactDto } from "./project.dto";
-import type { ProjectRabUserRefOutDto } from "./projectRab.dto";
+import type { UserRefLite } from "../modules/auth";
+import type { ProjectCustomerContactDto } from "../modules/project";
 
 export type ProjectQuotationStatusDto =
   | "draft"
@@ -127,11 +127,11 @@ export type ProjectQuotationSummaryOutDto = {
   rabRevision: number | null;
   grandTotal: string;
   createdAt: string | null;
-  createdBy: ProjectRabUserRefOutDto | null;
+  createdBy: UserRefLite | null;
   issuedAt: string | null;
-  issuedBy: ProjectRabUserRefOutDto | null;
+  issuedBy: UserRefLite | null;
   wonAt: string | null;
-  wonBy: ProjectRabUserRefOutDto | null;
+  wonBy: UserRefLite | null;
 };
 
 /** An issued / superseded / won quotation compared with today's RAB. */
@@ -147,6 +147,15 @@ export type QuotationRabRiskOutDto = {
 export type ProjectQuotationOutDto = ProjectQuotationSummaryOutDto & {
   /** Null for drafts (issuing already requires the current RAB). */
   rabRisk: QuotationRabRiskOutDto | null;
+  /**
+   * Kerja tambah only: the won quotation it adds to (number is printed). Its
+   * discount is not copied; shown so the editor can say so.
+   */
+  mainQuotation: {
+    quotationNumber: string;
+    discountType: ProjectQuotationDiscountTypeDto;
+    discountValue: string;
+  } | null;
   subject: string;
   markupPercent: string;
   discountType: ProjectQuotationDiscountTypeDto;
@@ -183,6 +192,8 @@ export type PublicQuotationOutDto = {
 
 export type PublicQuotationDocOutDto = {
   quotationNumber: string;
+  /** Kerja tambah only: number of the won quotation it adds to. */
+  mainQuotationNumber: string | null;
   revision: number;
   issuedAt: string | null;
   validUntil: string | null;

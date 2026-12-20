@@ -1,9 +1,9 @@
 import Decimal from "decimal.js";
 import { Types } from "mongoose";
 import { als, withTx } from "../../core/audit/context";
+import { allocateDocumentNumber } from "../../core/documentNumber";
 import { deleteFileIfExists, findFile, openDownload, uploadFile } from "../../core/gridfs";
 import { logger } from "../../core/logger";
-import type { ProjectRabUserRefOutDto } from "../../dto/projectRab.dto";
 import type {
   PayablePurchaseOrderOutDto,
   PaymentApprovalOutDto,
@@ -34,9 +34,8 @@ import {
 } from "../../models/purchaseRealization.model";
 import { PurchasingSeqCounterModel } from "../../models/seqCounter.model";
 import { VendorInvoiceRepo, type VendorInvoiceInterface } from "../../models/vendorInvoice.model";
-import { getUserRef, userEmailsById } from "../auth";
-import { jakartaYmdString } from "../../utils/time";
-import { numberingPeriod } from "../../utils/numbering";
+import { getUserRef, userEmailsById, type UserRefLite } from "../auth";
+import { isoOrNull, jakartaYmdString } from "../../utils/time";
 import { APPROVE_PERM, PURCHASING_BUCKET, type PoActor } from "./purchaseOrder.service";
 import { userHasPermission } from "../../core/permissions/resolve.service";
 import { checkPaymentAmount, priceStage, shortfallBeforeCommit, sumAmounts } from "./purchasePayment.planner";
@@ -84,21 +83,13 @@ const CLEAR_APPROVAL: PaymentApproval = {
   approved1ByName: "",
 };
 
-function iso(d: Date | null | undefined): string | null {
-  return d ? d.toISOString() : null;
-}
-
-async function allocateNumber(): Promise<string> {
-  const parts = numberingPeriod();
-  const scopeKey = `pay:${parts.scopeKey}`;
-  // In the caller's transaction, so an aborted or retried save leaves no gap.
-  const counter = await PurchasingSeqCounterModel.findOneAndUpdate(
-    { scopeKey },
-    { $inc: { nextSeq: 1 }, $setOnInsert: { scopeKey } },
-    { upsert: true, returnDocument: "after", session: als.getStore()?.session },
-  ).exec();
-  if (!counter || counter.nextSeq < 1) throw new Error("Failed to allocate payment number");
-  return `PAY/${parts.roman}/${parts.year}/${String(counter.nextSeq).padStart(4, "0")}`;
+/** In the caller's transaction, so an aborted or retried save leaves no gap. */
+function allocateNumber(): Promise<string> {
+  return allocateDocumentNumber(
+    PurchasingSeqCounterModel,
+    { prefix: "PAY", scope: "pay", label: "payment" },
+    als.getStore()?.session,
+  );
 }
 
 async function requirePayment(id: string): Promise<LeanPayment> {
@@ -783,7 +774,7 @@ export class PurchasePaymentService {
         .filter(Boolean)
         .map(String),
     );
-    const ref = (oid: Types.ObjectId | null | undefined): ProjectRabUserRefOutDto | null =>
+    const ref = (oid: Types.ObjectId | null | undefined): UserRefLite | null =>
       oid ? { id: String(oid), name: names.get(String(oid)) ?? String(oid) } : null;
     const approvalOut = (a: PaymentApproval, waiting: boolean): PaymentApprovalOutDto => ({
       viewerCanApprove: actor !== undefined && awaiting(a, waiting) === actor.userId,
@@ -792,11 +783,11 @@ export class PurchasePaymentService {
       approvalLevel: waiting ? (a.approvalLevel ?? null) : null,
       awaitingUserId: awaiting(a, waiting),
       approved1By: ref(a.approved1By),
-      approved1At: iso(a.approved1At),
+      approved1At: isoOrNull(a.approved1At),
       approvedBy: ref(a.approvedBy),
-      approvedAt: iso(a.approvedAt),
+      approvedAt: isoOrNull(a.approvedAt),
       rejectedBy: ref(a.rejectedBy),
-      rejectedAt: iso(a.rejectedAt),
+      rejectedAt: isoOrNull(a.rejectedAt),
       rejectReason: a.rejectReason ?? "",
     });
     return docs.map((d) => {
@@ -829,9 +820,9 @@ export class PurchasePaymentService {
         dueDate: d.dueDate ?? null,
         notes: d.notes ?? "",
         createdBy: ref(d.createdBy),
-        createdAt: iso(d.createdAt),
-        submittedAt: iso(d.submittedAt),
-        paidAt: iso(d.paidAt),
+        createdAt: isoOrNull(d.createdAt),
+        submittedAt: isoOrNull(d.submittedAt),
+        paidAt: isoOrNull(d.paidAt),
         paidBy: ref(d.paidBy),
         paidDate: d.paidDate ?? null,
         method: d.method ?? null,
@@ -843,7 +834,7 @@ export class PurchasePaymentService {
           sizeBytes: p.sizeBytes,
           uploadedAt: p.uploadedAt.toISOString(),
         })),
-        cancelledAt: iso(d.cancelledAt),
+        cancelledAt: isoOrNull(d.cancelledAt),
         cancelledBy: ref(d.cancelledBy),
         cancelReason: d.cancelReason ?? "",
       };

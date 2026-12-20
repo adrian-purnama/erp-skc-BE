@@ -13,6 +13,7 @@ import {
   PurchaseRequestRepo,
   type PurchaseRequestStatus,
 } from "../../models/purchaseRequest.model";
+import { toObjectIds } from "../../utils/ids";
 
 /** An SPP is live while it is a draft or awaits a PO. */
 export const LIVE_REQUEST_STATUSES: PurchaseRequestStatus[] = ["draft", "submitted"];
@@ -50,11 +51,6 @@ export type PurchaseOrderLineRefDto = {
 
 /** Realized qty of one PO line: arrived at us, or sent straight to the vendor. */
 export type RealizedQtyDto = { toUs: string; toVendor: string };
-
-const toObjectIds = (ids: readonly (string | null | undefined)[]) =>
-  [...new Set(ids.filter((id): id is string => !!id))]
-    .filter((id) => Types.ObjectId.isValid(id))
-    .map((id) => new Types.ObjectId(id));
 
 /** Live SPPs plus live POs that still point at any of these SPKs. */
 export async function countLivePurchasesForSpks(spkIds: readonly string[]): Promise<number> {

@@ -6,7 +6,8 @@ import { ProjectScheduleRepo } from "../../models/projectSchedule.model";
 import { ProjectRabRepo } from "../../models/projectRab.model";
 import { ProjectShopDrawingItemRepo } from "../../models/projectShopDrawingItem.model";
 import { projectScheduleService } from "./projectSchedule.service";
-import { buildProjectSummary, type SummaryInput, type SummaryQuotation, type SummaryRab, type SummarySchedule } from "./projectSummary.planner";
+import { subProjectState } from "./projectSub.planner";
+import { buildProjectRollup, buildProjectSummary, type SummaryInput, type SummaryQuotation, type SummaryRab, type SummarySchedule } from "./projectSummary.planner";
 import { productionPort, purchasingPort, quotationPort } from "./project.ports";
 
 function groupBy<T>(rows: T[], key: (row: T) => string): Map<string, T[]> {
@@ -49,21 +50,34 @@ async function scheduleReadings(
   return out;
 }
 
-/** Bulk-loads list roll-ups for many projects (a fixed number of queries, plus one S-curve per scheduled project). */
+/**
+ * Bulk-loads list roll-ups for many projects (a fixed number of queries, plus
+ * one S-curve per scheduled project). Main projects also get the money of
+ * their sub-projects in `rollup`.
+ */
 export async function summarizeProjects(
-  projectIds: string[],
+  requestedIds: string[],
 ): Promise<Map<string, ProjectSummaryOutDto>> {
-  const ids = projectIds.map((id) => new Types.ObjectId(id));
-  const inIds = { $in: ids };
-
+  const requested = { $in: requestedIds.map((id) => new Types.ObjectId(id)) };
   const [projects, schedules] = await Promise.all([
     ProjectRepo.model
-      .find({ _id: inIds })
-      .select({ status: 1, plannedFinishDate: 1 })
+      .find({ $or: [{ _id: requested }, { parentProjectId: requested }] })
+      .select({
+        status: 1,
+        closeReason: 1,
+        kind: 1,
+        parentProjectId: 1,
+        projectNumber: 1,
+        plannedFinishDate: 1,
+      })
       .lean()
       .exec(),
-    scheduleReadings(ids),
+    scheduleReadings(requested.$in),
   ]);
+  const projectIds = [
+    ...new Set([...requestedIds, ...projects.map((p) => String(p._id))]),
+  ];
+  const inIds = { $in: projectIds.map((id) => new Types.ObjectId(id)) };
   const projectBy = new Map(projects.map((p) => [String(p._id), p] as const));
 
   const [quotations, rabs, production, events, drawingCounts, realizationCosts] =
@@ -133,11 +147,37 @@ export async function summarizeProjects(
         title: e.title,
       })),
       status: projectBy.get(id)?.status ?? "open",
+      kind: projectBy.get(id)?.kind ?? "main",
       plannedFinishDate: projectBy.get(id)?.plannedFinishDate ?? null,
       schedule: schedules.get(id) ?? null,
       now,
     };
     out.set(id, buildProjectSummary(input));
+  }
+
+  const subsBy = groupBy(
+    projects.filter((p) => p.parentProjectId),
+    (p) => String(p.parentProjectId),
+  );
+  for (const [mainId, subs] of subsBy) {
+    const main = out.get(mainId);
+    if (!main) continue;
+    main.rollup = buildProjectRollup(
+      { ...main, projectNumber: projectBy.get(mainId)?.projectNumber ?? "" },
+      subs.flatMap((sub) => {
+        const summary = out.get(String(sub._id));
+        const kind = sub.kind ?? "main";
+        if (!summary || kind === "main") return [];
+        return [
+          {
+            ...summary,
+            projectNumber: sub.projectNumber,
+            kind,
+            state: subProjectState({ ...sub, kind }, summary.contractStatus === "won"),
+          },
+        ];
+      }),
+    );
   }
   return out;
 }

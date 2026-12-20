@@ -23,6 +23,12 @@ export function formatRp(amount: number): string {
   return `${sign}Rp ${new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 }).format(Math.abs(amount))}`;
 }
 
+/** `formatRp` for a stored whole-rupiah digit string; anything else is shown as is. */
+export function formatRpDigits(digits: string): string {
+  const n = Number(digits);
+  return Number.isFinite(n) ? formatRp(n) : digits;
+}
+
 /** Long Indonesian date for a `YYYY-MM-DD` (Jakarta) value, or "-" when missing. */
 export function ymdLong(ymd: string | null): string {
   return ymd ? formatLongDate(new Date(`${ymd}T00:00:00+07:00`)) : "-";

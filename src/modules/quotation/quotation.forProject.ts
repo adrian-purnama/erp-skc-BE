@@ -66,5 +66,18 @@ async function contractQuotations(projectIds: string[]): Promise<ContractQuotati
   });
 }
 
+/** Deletes a project's draft; a quotation the customer may have seen is kept, so that throws. */
+async function deleteDraftQuotations(projectId: string): Promise<void> {
+  const oid = new Types.ObjectId(projectId);
+  if (await ProjectQuotationRepo.model.exists({ projectId: oid, status: { $ne: "draft" } })) {
+    throw new Error("A quotation was already issued: close this project instead of deleting it");
+  }
+  await ProjectQuotationRepo.deleteMany({ projectId: oid, status: "draft" });
+}
+
 /** Quotation's implementation of the project module's port. */
-export const quotationForProject: QuotationForProject = { hasWonQuotation, contractQuotations };
+export const quotationForProject: QuotationForProject = {
+  hasWonQuotation,
+  contractQuotations,
+  deleteDraftQuotations,
+};

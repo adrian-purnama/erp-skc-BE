@@ -1,6 +1,6 @@
-import type { ProjectRabUserRefOutDto } from "./projectRab.dto";
-import type { ProjectShopDrawingBoqMaterialOutDto } from "./projectShopDrawingBoq.dto";
 import { type PurchaseChargeAmountsDto, type PurchaseChargeCategoryDto, type RealizationChargeInDto, type RealizationChargeOutDto } from "./charge.dto";
+import type { UserRefLite } from "../modules/auth";
+import type { ProjectShopDrawingBoqMaterialOutDto } from "../modules/project";
 
 export type PurchaseRequestStatusDto = "draft" | "submitted" | "cancelled" | "declined";
 export type PurchaseRequestLineSourceDto = "spk" | "rab" | "extra";
@@ -74,7 +74,7 @@ export type PurchaseRequestSummaryOutDto = {
   receiptStatus: RealizationProgressDto;
   /** When the requester confirmed they received everything. */
   receivedAt: string | null;
-  requestedBy: ProjectRabUserRefOutDto | null;
+  requestedBy: UserRefLite | null;
   createdAt: string | null;
   submittedAt: string | null;
 };
@@ -82,14 +82,14 @@ export type PurchaseRequestSummaryOutDto = {
 export type PurchaseRequestOutDto = PurchaseRequestSummaryOutDto & {
   notes: string;
   lines: PurchaseRequestLineOutDto[];
-  submittedBy: ProjectRabUserRefOutDto | null;
+  submittedBy: UserRefLite | null;
   cancelledAt: string | null;
-  cancelledBy: ProjectRabUserRefOutDto | null;
+  cancelledBy: UserRefLite | null;
   cancelReason: string;
   declinedAt: string | null;
-  declinedBy: ProjectRabUserRefOutDto | null;
+  declinedBy: UserRefLite | null;
   declineReason: string;
-  receivedBy: ProjectRabUserRefOutDto | null;
+  receivedBy: UserRefLite | null;
   /** The viewer made this SPP, all of it arrived and it is not confirmed yet. */
   canConfirmReceived: boolean;
   /** POs made from this SPP (any status). */
@@ -328,11 +328,11 @@ export type PurchaseOrderSummaryOutDto = {
   /** "Project RAB" or the Purchasing RAB's number · title; null without any RAB. */
   rabLabel: string | null;
   expectedDate: string | null;
-  createdBy: ProjectRabUserRefOutDto | null;
+  createdBy: UserRefLite | null;
   createdAt: string | null;
   submittedAt: string | null;
-  approver1: ProjectRabUserRefOutDto | null;
-  approver2: ProjectRabUserRefOutDto | null;
+  approver1: UserRefLite | null;
+  approver2: UserRefLite | null;
   /** Pending POs: the level waiting to approve. */
   approvalLevel: 1 | 2 | null;
   approved1At: string | null;
@@ -427,9 +427,9 @@ export type PurchaseOrderOutDto = PurchaseOrderSummaryOutDto & {
   lines: PurchaseOrderLineOutDto[];
   /** RAB budget for the same lines (Σ qty × RAB price, where priced). */
   rabTotal: string;
-  submittedBy: ProjectRabUserRefOutDto | null;
-  approved1By: ProjectRabUserRefOutDto | null;
-  approvedBy: ProjectRabUserRefOutDto | null;
+  submittedBy: UserRefLite | null;
+  approved1By: UserRefLite | null;
+  approvedBy: UserRefLite | null;
   quotation: PurchaseOrderQuotationsOutDto;
   /** Estimated tax / delivery / other rows; percents follow the goods total. */
   estimatedCharges: RealizationChargeOutDto[];
@@ -438,10 +438,10 @@ export type PurchaseOrderOutDto = PurchaseOrderSummaryOutDto & {
   /** Goods total + estimates. */
   estimatedTotal: string;
   rejectedAt: string | null;
-  rejectedBy: ProjectRabUserRefOutDto | null;
+  rejectedBy: UserRefLite | null;
   rejectReason: string;
   cancelledAt: string | null;
-  cancelledBy: ProjectRabUserRefOutDto | null;
+  cancelledBy: UserRefLite | null;
   cancelReason: string;
   /** Cancelled after part of it arrived: the received part stays on record. */
   closedPartial: boolean;
@@ -553,7 +553,7 @@ export type RealizationPhotoOutDto = {
   originalFilename: string;
   contentType: string;
   sizeBytes: number;
-  uploadedBy: ProjectRabUserRefOutDto | null;
+  uploadedBy: UserRefLite | null;
   uploadedAt: string | null;
 };
 
@@ -586,7 +586,7 @@ export type RealizationSummaryOutDto = {
   /** Goods lines only: Σ (actual − approved); charges are not included. */
   difference: string;
   photoCount: number;
-  createdBy: ProjectRabUserRefOutDto | null;
+  createdBy: UserRefLite | null;
   createdAt: string | null;
   postedAt: string | null;
 };
@@ -599,9 +599,9 @@ export type RealizationOutDto = RealizationSummaryOutDto & {
   lines: RealizationLineOutDto[];
   charges: RealizationChargeOutDto[];
   photos: RealizationPhotoOutDto[];
-  postedBy: ProjectRabUserRefOutDto | null;
+  postedBy: UserRefLite | null;
   voidedAt: string | null;
-  voidedBy: ProjectRabUserRefOutDto | null;
+  voidedBy: UserRefLite | null;
   voidReason: string;
   /** The viewer recorded it (or is super admin). */
   canChange: boolean;
@@ -664,7 +664,7 @@ export type VendorInvoiceSummaryOutDto = {
   chargesTotal: string;
   total: string;
   fileCount: number;
-  createdBy: ProjectRabUserRefOutDto | null;
+  createdBy: UserRefLite | null;
   createdAt: string | null;
   postedAt: string | null;
 };
@@ -674,9 +674,9 @@ export type VendorInvoiceOutDto = VendorInvoiceSummaryOutDto & {
   charges: RealizationChargeOutDto[];
   files: RealizationPhotoOutDto[];
   notes: string;
-  postedBy: ProjectRabUserRefOutDto | null;
+  postedBy: UserRefLite | null;
   voidedAt: string | null;
-  voidedBy: ProjectRabUserRefOutDto | null;
+  voidedBy: UserRefLite | null;
   voidReason: string;
   /** An approved / paid payment names it: it can no longer change. */
   lockedBy: { id: string; number: string } | null;
@@ -758,7 +758,7 @@ export type PurchaseRabSummaryOutDto = {
   lineCount: number;
   /** Σ qty × unit price, integer rupiah. */
   total: string;
-  createdBy: ProjectRabUserRefOutDto | null;
+  createdBy: UserRefLite | null;
   createdAt: string | null;
   lockedAt: string | null;
 };
@@ -788,7 +788,7 @@ export type PurchaseRabOutDto = PurchaseRabSummaryOutDto & {
   chargesTotal: string;
   /** Lines total + charges. */
   grandTotal: string;
-  lockedBy: ProjectRabUserRefOutDto | null;
+  lockedBy: UserRefLite | null;
   /** SPPs made for this RAB (any status). */
   requests: Array<{ id: string; number: string; status: PurchaseRequestStatusDto }>;
   /** Locked and no live SPP uses it, so it may go back to draft. */
@@ -810,17 +810,17 @@ export type PurchasePaymentMethodDto = "transfer" | "cash" | "other";
 
 /** Level 1 → level 2 sign-off; `awaitingUserId` is who acts next. */
 export type PaymentApprovalOutDto = {
-  approver1: ProjectRabUserRefOutDto | null;
-  approver2: ProjectRabUserRefOutDto | null;
+  approver1: UserRefLite | null;
+  approver2: UserRefLite | null;
   approvalLevel: 1 | 2 | null;
   awaitingUserId: string | null;
   /** The signed-in user is the approver this waits on now. */
   viewerCanApprove: boolean;
-  approved1By: ProjectRabUserRefOutDto | null;
+  approved1By: UserRefLite | null;
   approved1At: string | null;
-  approvedBy: ProjectRabUserRefOutDto | null;
+  approvedBy: UserRefLite | null;
   approvedAt: string | null;
-  rejectedBy: ProjectRabUserRefOutDto | null;
+  rejectedBy: UserRefLite | null;
   rejectedAt: string | null;
   rejectReason: string;
 };
@@ -860,17 +860,17 @@ export type PurchasePaymentOutDto = PaymentApprovalOutDto & {
   amount: string;
   dueDate: string | null;
   notes: string;
-  createdBy: ProjectRabUserRefOutDto | null;
+  createdBy: UserRefLite | null;
   createdAt: string | null;
   submittedAt: string | null;
   paidAt: string | null;
-  paidBy: ProjectRabUserRefOutDto | null;
+  paidBy: UserRefLite | null;
   paidDate: string | null;
   method: PurchasePaymentMethodDto | null;
   reference: string;
   proofs: PaymentProofOutDto[];
   cancelledAt: string | null;
-  cancelledBy: ProjectRabUserRefOutDto | null;
+  cancelledBy: UserRefLite | null;
   cancelReason: string;
 };
 

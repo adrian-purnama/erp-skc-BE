@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
 import { withTx } from "../../core/audit/context";
+import { allocateDocumentNumber } from "../../core/documentNumber";
 import { deleteFileIfExists, findFile, openDownload, uploadFile } from "../../core/gridfs";
 import { logger } from "../../core/logger";
 import type {
@@ -17,13 +18,13 @@ import {
 } from "../../models/productionOrder.model";
 import { ProductionSeqCounterModel } from "../../models/seqCounter.model";
 import { jakartaYmdString } from "../../utils/time";
-import { numberingPeriod } from "../../utils/numbering";
 import {
   formatExportYmd,
   formatLongDate,
   safeFilenamePart,
   splitLines,
 } from "../../utils/document/text";
+import { assertProofFiles } from "../../validation/uploadFile";
 import { notifyDispatchEvent } from "./productionNotify";
 import { checkDispatchLines } from "./production.planner";
 import { productionService } from "./production.service";
@@ -34,23 +35,15 @@ import { dispatchable, dispatchVendorOf, type LeanDispatch } from "./materialDis
 import { sendsMaterialToVendor } from "./vendorWork";
 import { getUserRef } from "../auth";
 
-const PHOTO_MAX = 12;
-const PHOTO_MAX_BYTES = 15 * 1024 * 1024;
-const PHOTO_TYPES = /^(image\/(jpeg|png|webp|heic|heif)|application\/pdf)$/;
 const ACTIVE_STATUSES: ProductionOrderStatus[] = ["released", "in_progress"];
 
 type LeanOrder = ProductionOrderInterface & { _id: Types.ObjectId };
 
-async function allocateNumber(): Promise<string> {
-  const parts = numberingPeriod();
-  const scopeKey = `sj:${parts.scopeKey}`;
-  const counter = await ProductionSeqCounterModel.findOneAndUpdate(
-    { scopeKey },
-    { $inc: { nextSeq: 1 }, $setOnInsert: { scopeKey } },
-    { upsert: true, returnDocument: "after" },
-  ).exec();
-  if (!counter || counter.nextSeq < 1) throw new Error("Failed to allocate surat jalan number");
-  return `SJ/${parts.roman}/${parts.year}/${String(counter.nextSeq).padStart(4, "0")}`;
+function allocateNumber(): Promise<string> {
+  return allocateDocumentNumber(
+    ProductionSeqCounterModel,
+    { prefix: "SJ", scope: "sj", label: "surat jalan" },
+  );
 }
 
 async function requireDispatch(id: string): Promise<LeanDispatch> {
@@ -276,14 +269,7 @@ export class MaterialDispatchService {
     if (!["draft", "pending_approval", "approved", "rejected"].includes(doc.status)) {
       throw new Error("Files can be added until the dispatch is sent");
     }
-    if (files.length === 0) throw new Error("Choose at least one file");
-    if (doc.photos.length + files.length > PHOTO_MAX) throw new Error(`At most ${PHOTO_MAX} files per dispatch`);
-    for (const f of files) {
-      if (!PHOTO_TYPES.test(f.mimetype)) {
-        throw new Error(`${f.originalname}: use a photo (JPG, PNG, WEBP, HEIC) or a PDF`);
-      }
-      if (f.size > PHOTO_MAX_BYTES) throw new Error(`${f.originalname} is larger than 15 MB`);
-    }
+    assertProofFiles(files, doc.photos.length, "dispatch");
     const uploaded: MaterialDispatchInterface["photos"] = [];
     try {
       for (const f of files) {

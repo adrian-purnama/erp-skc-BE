@@ -1,6 +1,5 @@
 import type { Request, Response } from "express";
 import { exportPaymentPdf } from "./purchasingPdf";
-import { getUserPermissions } from "../../core/permissions/resolve.service";
 import { fail, handle } from "../../dto/httpResponse";
 import { parseRouteId } from "../../validation/parseParam";
 import {
@@ -11,14 +10,8 @@ import {
   parseSavePaymentDto,
 } from "../../validation/purchasing";
 import { queryString } from "../../validation/query";
-import type { PoActor } from "./purchaseOrder.service";
+import { poActor } from "./poActor";
 import { purchasePaymentService } from "./purchasePayment.service";
-
-async function actor(req: Request): Promise<PoActor> {
-  if (!req.user?._id) throw new Error("Unauthorized");
-  const perms = await getUserPermissions(req.user);
-  return { userId: String(req.user._id), superAdmin: perms.has("*") };
-}
 
 export class PurchasePaymentController {
   list = async (req: Request, res: Response) => {
@@ -29,20 +22,20 @@ export class PurchasePaymentController {
           status: parsePaymentStatusFilter(queryString(req.query.status)),
           q: queryString(req.query.q),
         },
-        await actor(req),
+        await poActor(req),
       ),
     );
   };
 
   approvals = async (req: Request, res: Response) => {
     return handle(res, "Failed to load payment approvals", "Payment approvals retrieved", async () =>
-      purchasePaymentService.approvals(await actor(req)),
+      purchasePaymentService.approvals(await poActor(req)),
     );
   };
 
   forOrder = async (req: Request, res: Response) => {
     return handle(res, "Failed to load PO payments", "PO payments retrieved", async () =>
-      purchasePaymentService.forOrder(parseRouteId(req.params.id), await actor(req)),
+      purchasePaymentService.forOrder(parseRouteId(req.params.id), await poActor(req)),
     );
   };
 
@@ -54,7 +47,7 @@ export class PurchasePaymentController {
 
   get = async (req: Request, res: Response) => {
     return handle(res, "Failed to get payment", "Payment retrieved", async () =>
-      purchasePaymentService.get(parseRouteId(req.params.id), await actor(req)),
+      purchasePaymentService.get(parseRouteId(req.params.id), await poActor(req)),
     );
   };
 
@@ -64,7 +57,7 @@ export class PurchasePaymentController {
       "Failed to add payment",
       "Payment saved as draft",
       async () =>
-        purchasePaymentService.create("vendor", parseSavePaymentDto(req.body, "vendor"), await actor(req)),
+        purchasePaymentService.create("vendor", parseSavePaymentDto(req.body, "vendor"), await poActor(req)),
       201,
     );
   };
@@ -75,7 +68,7 @@ export class PurchasePaymentController {
         parseRouteId(req.params.id),
         "vendor",
         parseSavePaymentDto(req.body, "vendor"),
-        await actor(req),
+        await poActor(req),
       ),
     );
   };
@@ -86,7 +79,7 @@ export class PurchasePaymentController {
       "Failed to add reimbursement",
       "Reimbursement saved as draft",
       async () =>
-        purchasePaymentService.create("reimburse", parseSavePaymentDto(req.body, "reimburse"), await actor(req)),
+        purchasePaymentService.create("reimburse", parseSavePaymentDto(req.body, "reimburse"), await poActor(req)),
       201,
     );
   };
@@ -97,27 +90,27 @@ export class PurchasePaymentController {
         parseRouteId(req.params.id),
         "reimburse",
         parseSavePaymentDto(req.body, "reimburse"),
-        await actor(req),
+        await poActor(req),
       ),
     );
   };
 
   remove = async (req: Request, res: Response) => {
     return handle(res, "Failed to delete payment", "Payment deleted", async () => {
-      await purchasePaymentService.remove(parseRouteId(req.params.id), await actor(req));
+      await purchasePaymentService.remove(parseRouteId(req.params.id), await poActor(req));
       return null;
     });
   };
 
   submit = async (req: Request, res: Response) => {
     return handle(res, "Failed to send for approval", "Sent for approval", async () =>
-      purchasePaymentService.submit(parseRouteId(req.params.id), await actor(req)),
+      purchasePaymentService.submit(parseRouteId(req.params.id), await poActor(req)),
     );
   };
 
   approve = async (req: Request, res: Response) => {
     return handle(res, "Failed to approve payment", "Payment approved", async () =>
-      purchasePaymentService.approve(parseRouteId(req.params.id), await actor(req)),
+      purchasePaymentService.approve(parseRouteId(req.params.id), await poActor(req)),
     );
   };
 
@@ -126,7 +119,7 @@ export class PurchasePaymentController {
       purchasePaymentService.reject(
         parseRouteId(req.params.id),
         parseReasonDto(req.body).reason,
-        await actor(req),
+        await poActor(req),
       ),
     );
   };
@@ -136,7 +129,7 @@ export class PurchasePaymentController {
       purchasePaymentService.cancel(
         parseRouteId(req.params.id),
         parseReasonDto(req.body).reason,
-        await actor(req),
+        await poActor(req),
       ),
     );
   };
@@ -146,7 +139,7 @@ export class PurchasePaymentController {
       purchasePaymentService.pay(
         parseRouteId(req.params.id),
         parsePayPurchasePaymentDto(req.body),
-        await actor(req),
+        await poActor(req),
       ),
     );
   };
@@ -156,7 +149,7 @@ export class PurchasePaymentController {
       purchasePaymentService.addProofs(
         parseRouteId(req.params.id),
         Array.isArray(req.files) ? req.files : [],
-        await actor(req),
+        await poActor(req),
       ),
     );
   };
@@ -166,7 +159,7 @@ export class PurchasePaymentController {
       purchasePaymentService.removeProof(
         parseRouteId(req.params.id),
         parseRouteId(req.params.proofId),
-        await actor(req),
+        await poActor(req),
       ),
     );
   };

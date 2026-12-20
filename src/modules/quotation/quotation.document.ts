@@ -117,6 +117,7 @@ export function buildQuotationDocument(
       ["No.", q.quotationNumber],
       ["Tanggal", formatLongDate(issueDate)],
       ["Perihal", q.subject],
+      ["Referensi", q.mainQuotation?.quotationNumber ?? ""],
     ]),
   };
 

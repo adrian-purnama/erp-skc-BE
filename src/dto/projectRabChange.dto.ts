@@ -3,8 +3,8 @@ import type {
   ProjectRabChangeBoqMaterialDiffOutDto,
   ProjectRabChangeVersionDiffOutDto,
   ProjectRabLineOutDto,
-  ProjectRabUserRefOutDto,
 } from "./projectRab.dto";
+import type { UserRefLite } from "../modules/auth";
 
 export type {
   ProjectRabChangeBoqDiffOutDto,
@@ -24,9 +24,9 @@ export type ProjectRabChangeSummaryOutDto = {
   /** "production": saved from the Production process editor and committed at once. */
   source: "manual" | "production";
   openedAt: string;
-  openedBy: ProjectRabUserRefOutDto;
+  openedBy: UserRefLite;
   committedAt: string | null;
-  committedBy: ProjectRabUserRefOutDto | null;
+  committedBy: UserRefLite | null;
   /** Present when status is committed. */
   revision: number | null;
 };
@@ -69,7 +69,7 @@ export type ProjectRabChangeDetailOutDto = ProjectRabChangeSummaryOutDto & {
 /** First lock of the RAB: who locked it and the lines that existed then. */
 export type ProjectRabLockOriginOutDto = {
   lockedAt: string;
-  lockedBy: ProjectRabUserRefOutDto;
+  lockedBy: UserRefLite;
   grandTotal: string | null;
   lines: ProjectRabChangeLineDiffOutDto[];
 };

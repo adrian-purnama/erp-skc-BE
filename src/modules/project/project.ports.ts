@@ -72,6 +72,8 @@ export type ContractQuotationFigures = {
 export type QuotationForProject = {
   hasWonQuotation(projectId: string): Promise<boolean>;
   contractQuotations(projectIds: string[]): Promise<ContractQuotationFigures[]>;
+  /** Deletes the project's draft; throws when a quotation was ever issued. */
+  deleteDraftQuotations(projectId: string): Promise<void>;
 };
 
 // ── Purchasing ──────────────────────────────────────────────────────────────

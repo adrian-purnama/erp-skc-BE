@@ -20,6 +20,8 @@ import { purchasePaymentService } from "./purchasePayment.service";
 import { realizationStatus, sumRealized } from "./purchaseRealization.planner";
 import { getVendorNames } from "../vendor";
 import { productionPort } from "./purchasing.ports";
+import { ForbiddenError } from "../../core/errors";
+import type { PurchasingViewer } from "./purchasing.service";
 
 type LeanOrder = PurchaseOrderInterface & { _id: Types.ObjectId };
 type LeanRealization = PurchaseRealizationInterface & { _id: Types.ObjectId };
@@ -38,7 +40,7 @@ function rupiah(d: Decimal): string {
  * A requester's view of their own SPP: the request, its POs (number, vendor,
  * status) and receipts (number, status), without invoices, payments or amounts.
  */
-export function requesterFlow(flow: PurchaseFlowOutDto): PurchaseFlowOutDto {
+function requesterFlow(flow: PurchaseFlowOutDto): PurchaseFlowOutDto {
   return {
     ...flow,
     stages: ["request", "order", "receive"],
@@ -75,7 +77,7 @@ export function requesterFlow(flow: PurchaseFlowOutDto): PurchaseFlowOutDto {
  * Purchasing RAB it serves. A PO, receipt or vendor payment narrows the
  * chain to its own PO; an SPP or SPK covers all of its POs.
  */
-export async function purchaseFlow(kind: PurchaseFlowKindDto, id: string): Promise<PurchaseFlowOutDto> {
+async function purchaseFlow(kind: PurchaseFlowKindDto, id: string): Promise<PurchaseFlowOutDto> {
   let orderIds: Types.ObjectId[] = [];
   let requestIds: Types.ObjectId[] = [];
   let productionOrderId: Types.ObjectId | null = null;
@@ -262,4 +264,23 @@ export async function purchaseFlow(kind: PurchaseFlowKindDto, id: string): Promi
       reimbursed: rupiah(reimbursed),
     },
   };
+}
+
+/**
+ * The flow as this viewer may see it. Requesters see only their own SPP:
+ * request + order + receive, no amounts.
+ */
+export async function purchaseFlowFor(
+  viewer: PurchasingViewer,
+  kind: PurchaseFlowKindDto,
+  id: string,
+): Promise<PurchaseFlowOutDto> {
+  if (viewer.viewAll) return purchaseFlow(kind, id);
+  const own =
+    kind === "request" &&
+    (await PurchaseRequestRepo.model
+      .exists({ _id: oid(id), createdBy: new Types.ObjectId(viewer.userId) })
+      .exec()) !== null;
+  if (!own) throw new ForbiddenError();
+  return requesterFlow(await purchaseFlow(kind, id));
 }

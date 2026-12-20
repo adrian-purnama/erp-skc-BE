@@ -4,9 +4,9 @@
  * Routers are mounted from `src/index.ts` via their route files (RBAC category).
  */
 
-export { uomService } from "./uom.service";
 export { defaultFormulasOr, parseUomFormula } from "./uomFormula";
 export {
+  calculateUomQty,
   getUomsByIds,
   listActiveUoms,
   UOM_DEFAULT_DECIMALS,

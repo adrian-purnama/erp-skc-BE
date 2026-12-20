@@ -1,8 +1,8 @@
-import type { ItemUomOutDto } from "./itemMaster.dto";
 import type {
   ShopDrawingBoqFinishPlacement,
   ShopDrawingBoqMountingType,
 } from "../models/projectShopDrawingBoq.model";
+import type { ItemUomOutDto } from "../modules/itemMaster";
 
 export type ShopDrawingBoqLineInputsIn = {
   v1: string;

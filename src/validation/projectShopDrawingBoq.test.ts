@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Types } from "mongoose";
 import { parseUpsertShopDrawingBoqDto } from "./projectShopDrawingBoq";
-import { uomService } from "../modules/uom/uom.service";
+import { calculateUomQty } from "../modules/uom";
 
 const itemId = new Types.ObjectId().toString();
 const itemId2 = new Types.ObjectId().toString();
@@ -51,7 +51,7 @@ describe("parseUpsertShopDrawingBoqDto sections", () => {
     });
     assert.equal(dto.other.lines[0]?.formula, "v1 * v2");
     assert.deepEqual(dto.other.lines[0]?.inputs, { v1: "2", v2: "3" });
-    const qty = uomService.calculateQty(
+    const qty = calculateUomQty(
       dto.other.lines[0]!.formula,
       dto.other.lines[0]!.inputs,
     );

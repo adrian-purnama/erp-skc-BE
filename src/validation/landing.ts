@@ -1,4 +1,3 @@
-import { Types } from "mongoose";
 import type {
   CreateLandingCategoryDto,
   CreateLandingPostDto,
@@ -6,15 +5,9 @@ import type {
   UpdateLandingPostDto,
 } from "../dto/landing.dto";
 import { asRecord } from "./asRecord";
+import { parseObjectId, requireTrimmed } from "./fields";
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-
-function requireTrimmed(raw: unknown, field: string): string {
-  if (typeof raw !== "string" || !raw.trim()) {
-    throw new Error(`${field} is required`);
-  }
-  return raw.trim();
-}
 
 /** "Bali International Hospital" -> "bali-international-hospital". */
 export function slugify(text: string): string {
@@ -39,13 +32,6 @@ function parseSlug(raw: unknown, fallback: string): string {
 
 function parseBool(raw: unknown, field: string): boolean {
   if (typeof raw !== "boolean") throw new Error(`${field} must be true or false`);
-  return raw;
-}
-
-function parseObjectId(raw: unknown, field: string): string {
-  if (typeof raw !== "string" || !Types.ObjectId.isValid(raw)) {
-    throw new Error(`${field} is required`);
-  }
   return raw;
 }
 

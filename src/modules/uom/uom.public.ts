@@ -1,5 +1,8 @@
 import { Types } from "mongoose";
 import { UomRepo } from "../../models/uom.model";
+import { toObjectIds } from "../../utils/ids";
+import { uomService } from "./uom.service";
+import type { UomVar } from "./uomFormula";
 
 export { UOM_DEFAULT_DECIMALS, UOM_MAX_DECIMALS } from "../../models/uom.model";
 
@@ -17,9 +20,6 @@ export type UomRefDto = {
   formulas: string[] | undefined;
   decimals: number | undefined;
 };
-
-const toObjectIds = (ids: readonly string[]) =>
-  [...new Set(ids)].filter((id) => Types.ObjectId.isValid(id)).map((id) => new Types.ObjectId(id));
 
 /** Active UoMs, in store order unless `sorted` (by symbol). */
 export async function listActiveUoms(opts: { sorted?: boolean } = {}): Promise<UomOptionDto[]> {
@@ -40,4 +40,12 @@ export async function getUomsByIds(ids: readonly string[]): Promise<Map<string, 
       { id: String(u._id), symbol: u.symbol, name: u.name, formulas: u.formulas, decimals: u.decimals },
     ]),
   );
+}
+
+/** Qty from a UoM formula and its measured inputs (length, width, …). */
+export function calculateUomQty(
+  formula: string,
+  inputs: Partial<Record<UomVar, string>>,
+): string {
+  return uomService.calculateQty(formula, inputs);
 }

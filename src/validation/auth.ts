@@ -1,6 +1,6 @@
 import type { GoogleLoginInDto, LoginInDto } from "../dto/login.dto";
 import type { LinkGoogleInDto } from "../dto/profile.dto";
-import type { registerInDto } from "../dto/register.dto";
+import type { RegisterInDto } from "../dto/register.dto";
 import type { ResetPasswordInDto } from "../dto/resetPassword.dto";
 import type { SendOtpInDto } from "../dto/sendOtp.dto";
 import { normalizeEmail } from "../utils/email";
@@ -41,7 +41,7 @@ export function parseSendOtpDto(body: unknown): SendOtpInDto {
   };
 }
 
-export function parseRegisterDto(body: unknown): registerInDto {
+export function parseRegisterDto(body: unknown): RegisterInDto {
   const raw = asRecord(body);
   return {
     email: parseEmail(raw),

@@ -39,6 +39,8 @@ export interface ProjectShopDrawingItemInterface {
   makeType?: ShopDrawingMakeType;
   /** Outsource only: pcs to make (no BOQ to hold it). */
   makeQty?: string | null;
+  /** On a sub-project: the main project's item this was copied from. */
+  sourceItemId?: Types.ObjectId | null;
   drawingPlan?: ShopDrawingFilePlanInterface;
   productionPlan?: ShopDrawingFilePlanInterface;
   createdBy?: Types.ObjectId;
@@ -102,6 +104,11 @@ const projectShopDrawingItemSchema = new Schema<ProjectShopDrawingItemInterface>
       default: "inhouse",
     },
     makeQty: { type: String, trim: true, default: null },
+    sourceItemId: {
+      type: Schema.Types.ObjectId,
+      ref: "ProjectShopDrawingItem",
+      default: null,
+    },
     drawingPlan: { type: filePlanSchema, default: undefined },
     productionPlan: { type: filePlanSchema, default: undefined },
     createdBy: {

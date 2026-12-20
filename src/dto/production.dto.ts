@@ -1,4 +1,5 @@
-import type { ProjectRabUserRefOutDto } from "./projectRab.dto";
+import type { UserRefLite } from "../modules/auth";
+
 
 /** Shop drawing item make type: a tag only (outsource makes File Produksi optional). */
 export type ProductionOrderTypeDto = "inhouse" | "subcon" | "outsource";
@@ -47,7 +48,7 @@ export type ProductionReadinessOutDto = {
   projectId: string;
   ready: boolean;
   releasedAt: string | null;
-  releasedBy: ProjectRabUserRefOutDto | null;
+  releasedBy: UserRefLite | null;
   checks: ProductionReadinessCheckOutDto[];
   items: ProductionReadinessItemOutDto[];
   readyCount: number;
@@ -168,11 +169,11 @@ export type ProductionReportOutDto = {
   qtyDone: string;
   reportDate: string;
   notes: string;
-  reportedBy: ProjectRabUserRefOutDto | null;
+  reportedBy: UserRefLite | null;
   createdAt: string | null;
   isVoided: boolean;
   voidedAt: string | null;
-  voidedBy: ProjectRabUserRefOutDto | null;
+  voidedBy: UserRefLite | null;
   voidReason: string;
 };
 
@@ -184,14 +185,14 @@ export type ProductionOrderFileRefOutDto = {
 
 export type ProductionOrderOutDto = ProductionOrderSummaryOutDto & {
   notes: string;
-  createdBy: ProjectRabUserRefOutDto | null;
-  releasedBy: ProjectRabUserRefOutDto | null;
+  createdBy: UserRefLite | null;
+  releasedBy: UserRefLite | null;
   /** Issuer full name printed under "Dikeluarkan oleh". */
   releasedByName: string;
-  completedBy: ProjectRabUserRefOutDto | null;
+  completedBy: UserRefLite | null;
   completeNote: string;
   cancelledAt: string | null;
-  cancelledBy: ProjectRabUserRefOutDto | null;
+  cancelledBy: UserRefLite | null;
   cancelReason: string;
   /** Snapshot (released) or live preview from the current BOQ (draft). */
   makeQty: string;
@@ -308,12 +309,12 @@ export type ProductionHandoverOutDto = {
   notes: string;
   checklist: ProductionHandoverCheckDto[];
   photos: ProductionHandoverPhotoOutDto[];
-  createdBy: ProjectRabUserRefOutDto | null;
+  createdBy: UserRefLite | null;
   createdAt: string | null;
   postedAt: string | null;
-  postedBy: ProjectRabUserRefOutDto | null;
+  postedBy: UserRefLite | null;
   voidedAt: string | null;
-  voidedBy: ProjectRabUserRefOutDto | null;
+  voidedBy: UserRefLite | null;
   voidReason: string;
 };
 
@@ -387,20 +388,20 @@ export type MaterialDispatchOutDto = {
   notes: string;
   receivedByName: string;
   photos: ProductionHandoverPhotoOutDto[];
-  createdBy: ProjectRabUserRefOutDto | null;
+  createdBy: UserRefLite | null;
   createdAt: string | null;
   submittedAt: string | null;
-  approvedBy: ProjectRabUserRefOutDto | null;
+  approvedBy: UserRefLite | null;
   approvedAt: string | null;
-  rejectedBy: ProjectRabUserRefOutDto | null;
+  rejectedBy: UserRefLite | null;
   rejectedAt: string | null;
   rejectReason: string;
-  sentBy: ProjectRabUserRefOutDto | null;
+  sentBy: UserRefLite | null;
   sentAt: string | null;
-  cancelledBy: ProjectRabUserRefOutDto | null;
+  cancelledBy: UserRefLite | null;
   cancelledAt: string | null;
   cancelReason: string;
-  voidedBy: ProjectRabUserRefOutDto | null;
+  voidedBy: UserRefLite | null;
   voidedAt: string | null;
   voidReason: string;
 };

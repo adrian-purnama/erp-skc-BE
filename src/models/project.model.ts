@@ -13,6 +13,14 @@ export const PROJECT_STATUSES = [
 ] as const;
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
 
+/**
+ * `main`: a customer project. The others are sub-projects of a main one:
+ * `sample` is made to show the customer (same flow without a quotation),
+ * `extra` is kerja tambah: work added after the win, with its own quotation.
+ */
+export const PROJECT_KINDS = ["main", "sample", "extra"] as const;
+export type ProjectKind = (typeof PROJECT_KINDS)[number];
+
 export const PROJECT_LOSE_REASONS = [
   "price",
   "competitor",
@@ -42,6 +50,10 @@ export interface ProjectInterface {
   description: string;
   customerId: import("mongoose").Types.ObjectId;
   projectNumber: string;
+  /** Absent on projects from before sub-projects: main. */
+  kind?: ProjectKind;
+  /** The main project of a sub-project; null on main projects. */
+  parentProjectId?: import("mongoose").Types.ObjectId | null;
   customerContact: ProjectCustomerContact;
   status: ProjectStatus;
   loseReason?: ProjectLoseReason | null;
@@ -88,7 +100,6 @@ const projectSchema = new Schema<ProjectInterface>(
     },
     description: {
       type: String,
-      required: true,
       trim: true,
       default: "",
     },
@@ -103,6 +114,17 @@ const projectSchema = new Schema<ProjectInterface>(
       required: true,
       unique: true,
       trim: true,
+    },
+    kind: {
+      type: String,
+      enum: PROJECT_KINDS,
+      required: true,
+      default: "main",
+    },
+    parentProjectId: {
+      type: Schema.Types.ObjectId,
+      ref: "Project",
+      default: null,
     },
     customerContact: {
       type: customerContactSchema,
@@ -147,6 +169,11 @@ const projectSchema = new Schema<ProjectInterface>(
 projectSchema.index({ name: 1 });
 projectSchema.index({ projectNumber: 1 });
 projectSchema.index({ status: 1 });
+/** Sub-projects of a main project. */
+projectSchema.index(
+  { parentProjectId: 1, createdAt: 1 },
+  { partialFilterExpression: { parentProjectId: { $type: "objectId" } } },
+);
 
 export const ProjectRepo = auditedModel<ProjectInterface>(
   "Project",

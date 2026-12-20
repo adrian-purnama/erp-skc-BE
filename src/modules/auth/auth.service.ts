@@ -8,7 +8,7 @@ import type {
   UploadProfilePictureInDto,
   UploadProfilePictureOutDto,
 } from "../../dto/profile.dto";
-import { registerInDto, RegisterOutDto } from "../../dto/register.dto";
+import type { RegisterInDto, RegisterOutDto } from "../../dto/register.dto";
 import {
   GoogleLoginInDto,
   LoginInDto,
@@ -18,7 +18,7 @@ import {
   ResetPasswordInDto,
   ResetPasswordOutDto,
 } from "../../dto/resetPassword.dto";
-import { SendOtpInDto } from "../../dto/sendOtp.dto";
+import type { SendOtpInDto } from "../../dto/sendOtp.dto";
 import { env } from "../../core/env";
 import { logger } from "../../core/logger";
 import { UserModel } from "../../models/user.model";
@@ -126,7 +126,7 @@ export class AuthService {
     return true;
   }
 
-  async register(input: registerInDto): Promise<RegisterOutDto> {
+  async register(input: RegisterInDto): Promise<RegisterOutDto> {
     const email = input.email;
     const otp = input.otp;
     const password = input.password;

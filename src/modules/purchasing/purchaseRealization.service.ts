@@ -2,7 +2,7 @@ import Decimal from "decimal.js";
 import { Types } from "mongoose";
 import { deleteFileIfExists, findFile, openDownload, uploadFile } from "../../core/gridfs";
 import { withTx } from "../../core/audit/context";
-import type { ProjectRabUserRefOutDto } from "../../dto/projectRab.dto";
+import { allocateDocumentNumber } from "../../core/documentNumber";
 import type {
   PurchaseRealizationStatusDto,
   PurchasingUserOutDto,
@@ -20,9 +20,8 @@ import {
   type PurchaseRealizationInterface,
 } from "../../models/purchaseRealization.model";
 import { PurchasingSeqCounterModel } from "../../models/seqCounter.model";
-import { getUserRef, listAssignableUsers, userEmailsById } from "../auth";
+import { getUserRef, listAssignableUsers, userEmailsById, type UserRefLite } from "../auth";
 import { formatDecimal } from "../../utils/decimal";
-import { numberingPeriod } from "../../utils/numbering";
 import { lineAmount } from "./purchaseOrder.planner";
 import { PURCHASING_BUCKET, purchaseOrderService, type PoActor } from "./purchaseOrder.service";
 import { checkRealizationLines, realizationStatus, remainingToRealize, sumRealized, type PoLineRef } from "./purchaseRealization.planner";
@@ -32,30 +31,19 @@ import { productionPort } from "./purchasing.ports";
 import { assertRealizationNotPaid } from "./purchasePayment.service";
 import { PURCHASE_PAYMENT_LIVE_STATUSES, PurchasePaymentRepo } from "../../models/purchasePayment.model";
 import { VendorInvoiceRepo } from "../../models/vendorInvoice.model";
+import { isoOrNull } from "../../utils/time";
+import { assertProofFiles } from "../../validation/uploadFile";
 import { assertVendorNotOverpaid, repriceVendorReceipts } from "./vendorMoney";
 
 /** Nota files live apart from project files (Shrink DB only cleans `project`). */
 
-const PHOTO_MAX = 12;
-const PHOTO_MAX_BYTES = 15 * 1024 * 1024;
-const PHOTO_TYPES = /^(image\/(jpeg|png|webp|heic|heif)|application\/pdf)$/;
-
 type LeanRealization = PurchaseRealizationInterface & { _id: Types.ObjectId };
 
-function iso(d: Date | null | undefined): string | null {
-  return d ? d.toISOString() : null;
-}
-
-async function allocateNumber(): Promise<string> {
-  const parts = numberingPeriod();
-  const scopeKey = `nr:${parts.scopeKey}`;
-  const counter = await PurchasingSeqCounterModel.findOneAndUpdate(
-    { scopeKey },
-    { $inc: { nextSeq: 1 }, $setOnInsert: { scopeKey } },
-    { upsert: true, returnDocument: "after" },
-  ).exec();
-  if (!counter || counter.nextSeq < 1) throw new Error("Failed to allocate nota number");
-  return `NR/${parts.roman}/${parts.year}/${String(counter.nextSeq).padStart(4, "0")}`;
+function allocateNumber(): Promise<string> {
+  return allocateDocumentNumber(
+    PurchasingSeqCounterModel,
+    { prefix: "NR", scope: "nr", label: "nota" },
+  );
 }
 
 async function requireRealization(id: string): Promise<LeanRealization> {
@@ -229,7 +217,7 @@ export class PurchaseRealizationService {
     const names = await userEmailsById(
       [doc.postedBy, doc.voidedBy, ...doc.photos.map((p) => p.uploadedBy)].filter(Boolean).map(String),
     );
-    const ref = (oid: Types.ObjectId | null | undefined): ProjectRabUserRefOutDto | null =>
+    const ref = (oid: Types.ObjectId | null | undefined): UserRefLite | null =>
       oid ? { id: String(oid), name: names.get(String(oid)) ?? String(oid) } : null;
     return {
       ...summary!,
@@ -269,10 +257,10 @@ export class PurchaseRealizationService {
         contentType: p.contentType,
         sizeBytes: p.sizeBytes,
         uploadedBy: ref(p.uploadedBy),
-        uploadedAt: iso(p.uploadedAt),
+        uploadedAt: isoOrNull(p.uploadedAt),
       })),
       postedBy: ref(doc.postedBy),
-      voidedAt: iso(doc.voidedAt),
+      voidedAt: isoOrNull(doc.voidedAt),
       voidedBy: ref(doc.voidedBy),
       voidReason: doc.voidReason ?? "",
       canChange: actor ? isOwner(doc, actor) : false,
@@ -329,16 +317,7 @@ export class PurchaseRealizationService {
   async addPhotos(id: string, files: Express.Multer.File[], actor: PoActor): Promise<RealizationOutDto> {
     const doc = await requireRealization(id);
     assertDraftOwner(doc, actor);
-    if (files.length === 0) throw new Error("Choose at least one file");
-    if (doc.photos.length + files.length > PHOTO_MAX) {
-      throw new Error(`At most ${PHOTO_MAX} files per realization`);
-    }
-    for (const f of files) {
-      if (!PHOTO_TYPES.test(f.mimetype)) {
-        throw new Error(`${f.originalname}: use a photo (JPG, PNG, WEBP, HEIC) or a PDF`);
-      }
-      if (f.size > PHOTO_MAX_BYTES) throw new Error(`${f.originalname} is larger than 15 MB`);
-    }
+    assertProofFiles(files, doc.photos.length, "realization");
     const uploaded: Array<PurchaseRealizationInterface["photos"][number]> = [];
     try {
       for (const f of files) {
@@ -630,8 +609,8 @@ export class PurchaseRealizationService {
         difference: difference.toFixed(0),
         photoCount: d.photos.length,
         createdBy: createdBy ? { id: createdBy, name: names.get(createdBy) ?? createdBy } : null,
-        createdAt: iso(d.createdAt),
-        postedAt: iso(d.postedAt),
+        createdAt: isoOrNull(d.createdAt),
+        postedAt: isoOrNull(d.postedAt),
       };
     });
   }

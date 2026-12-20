@@ -4,12 +4,9 @@ import { withTx } from "../../core/audit/context";
 import type { CreateItemDto } from "../../dto/itemMaster.dto";
 import { FolderRepo, type FolderInterface } from "../../models/folder.model";
 import { ITEM_TYPES, ItemRepo } from "../../models/item.model";
-import {
-  parseItemType,
-  todayYmdUtc,
-  toTitleCaseWords,
-} from "../../validation/itemMaster";
+import { parseItemType, toTitleCaseWords } from "../../validation/itemMaster";
 import { formatDecimal, parsePositiveDecimal } from "../../utils/decimal";
+import { todayYmdUtc } from "../../utils/time";
 import { itemMasterService } from "./itemMaster.service";
 import { listActiveUoms } from "../uom";
 import { listActiveVendors } from "../vendor";

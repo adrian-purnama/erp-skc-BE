@@ -17,6 +17,7 @@ import {
   PurchaseOrderQuotationRepo,
   type PurchaseOrderQuotationInterface,
 } from "../../models/purchaseOrderQuotation.model";
+import { isoOrNull } from "../../utils/time";
 import { userEmailsById } from "../auth";
 import { sameAsVersionFor } from "../project";
 
@@ -25,10 +26,6 @@ export const QUOTATION_MAX_BYTES = 15 * 1024 * 1024;
 const QUOTATION_TYPES = /^(image\/(jpeg|png|webp|heic|heif)|application\/pdf)$/;
 
 type Row = PurchaseOrderQuotationInterface & { _id: Types.ObjectId };
-
-function iso(d: Date | null | undefined): string | null {
-  return d ? d.toISOString() : null;
-}
 
 async function rowsFor(purchaseOrderId: Types.ObjectId): Promise<Row[]> {
   return (await PurchaseOrderQuotationRepo.model
@@ -142,9 +139,9 @@ export async function listQuotations(
       originalFilename: r.originalFilename,
       contentType: r.contentType,
       sizeBytes: r.sizeBytes,
-      uploadedAt: iso(r.createdAt),
+      uploadedAt: isoOrNull(r.createdAt),
       uploadedByName: uploadedBy ? (names.get(uploadedBy) ?? null) : null,
-      deletedAt: iso(r.deletedAt),
+      deletedAt: isoOrNull(r.deletedAt),
       deletedByName: deletedBy ? (names.get(deletedBy) ?? null) : null,
     };
   });
@@ -299,11 +296,4 @@ export async function purgeQuotations(purchaseOrderId: Types.ObjectId): Promise<
   for (const gridFsId of new Set(rows.map((r) => String(r.gridFsId)))) {
     await purgeUnreferenced(new Types.ObjectId(gridFsId));
   }
-}
-
-/** Current version's filename, for the PO PDF. */
-export async function currentQuotationName(
-  purchaseOrderId: Types.ObjectId,
-): Promise<string | null> {
-  return (await listQuotations(purchaseOrderId)).current?.originalFilename ?? null;
 }

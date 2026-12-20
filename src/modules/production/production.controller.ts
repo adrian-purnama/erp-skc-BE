@@ -3,6 +3,7 @@ import type { ApiResponseDto } from "../../dto/httpResponse";
 import type { ProductionReadinessOutDto } from "../../dto/production.dto";
 import { getUserPermissions } from "../../core/permissions/resolve.service";
 import { fail, handle, ok } from "../../dto/httpResponse";
+import { requestUserId } from "../../middleware/requireUser";
 import { parseRouteId } from "../../validation/parseParam";
 import {
   parseCancelProductionOrderDto,
@@ -19,6 +20,7 @@ import {
   parseVoidProductionReportDto,
 } from "../../validation/production";
 import { queryString } from "../../validation/query";
+import { listRabLabourItems } from "../project";
 import {
   exportProductionOrderPdf,
   ProductionNotReadyError,
@@ -27,12 +29,6 @@ import {
 import { exportHandoverPdf, productionHandoverService } from "./productionHandover.service";
 import { exportDispatchPdf, materialDispatchService } from "./materialDispatch.service";
 import { productionProcessService } from "./productionProcess.service";
-import { projectRabService } from "../project";
-
-function userId(req: Request): string {
-  if (!req.user?._id) throw new Error("Unauthorized");
-  return String(req.user._id);
-}
 
 export class ProductionController {
   /** Save one item's stages; returns the refreshed project progress. */
@@ -42,7 +38,7 @@ export class ProductionController {
       await productionProcessService.save(
         projectId,
         parseRouteId(req.params.itemId),
-        userId(req),
+        requestUserId(req),
         parseSaveProductionProcessDto(req.body),
       );
       return productionService.progress(projectId);
@@ -51,7 +47,7 @@ export class ProductionController {
 
   labourItems = async (req: Request, res: Response) => {
     return handle(res, "Failed to list labour items", "Labour items retrieved", () =>
-      projectRabService.listLabourItems(parseRouteId(req.params.projectId)),
+      listRabLabourItems(parseRouteId(req.params.projectId)),
     );
   };
 
@@ -68,7 +64,7 @@ export class ProductionController {
     try {
       const data = await productionService.release(
         parseRouteId(req.params.projectId),
-        userId(req),
+        requestUserId(req),
       );
       return ok(res, "Project released to production", data);
     } catch (error) {
@@ -103,7 +99,7 @@ export class ProductionController {
         status: parseProductionOrderStatusFilter(queryString(req.query.status)),
         q: queryString(req.query.q),
         // The SPK Produksi list (no project) shows only your own SPKs unless you may see all.
-        assignedTo: projectId || viewAll ? undefined : userId(req),
+        assignedTo: projectId || viewAll ? undefined : requestUserId(req),
       });
     });
   };
@@ -141,7 +137,7 @@ export class ProductionController {
       () =>
         productionService.createOrder(
           parseCreateProductionOrderDto(req.body),
-          userId(req),
+          requestUserId(req),
         ),
       201,
     );
@@ -165,7 +161,7 @@ export class ProductionController {
 
   releaseOrder = async (req: Request, res: Response) => {
     return handle(res, "Failed to release SPK", "SPK released", () =>
-      productionService.releaseOrder(parseRouteId(req.params.id), userId(req)),
+      productionService.releaseOrder(parseRouteId(req.params.id), requestUserId(req)),
     );
   };
 
@@ -179,7 +175,7 @@ export class ProductionController {
     return handle(res, "Failed to complete SPK", "SPK completed", () =>
       productionService.completeOrder(
         parseRouteId(req.params.id),
-        userId(req),
+        requestUserId(req),
         parseCompleteProductionOrderDto(req.body).note,
       ),
     );
@@ -189,7 +185,7 @@ export class ProductionController {
     return handle(res, "Failed to cancel SPK", "SPK cancelled", () =>
       productionService.cancelOrder(
         parseRouteId(req.params.id),
-        userId(req),
+        requestUserId(req),
         parseCancelProductionOrderDto(req.body).reason,
       ),
     );
@@ -204,7 +200,7 @@ export class ProductionController {
         productionService.addReport(
           parseRouteId(req.params.id),
           parseCreateProductionReportDto(req.body),
-          userId(req),
+          requestUserId(req),
         ),
       201,
     );
@@ -214,7 +210,7 @@ export class ProductionController {
     return handle(res, "Failed to void report", "Report voided", () =>
       productionService.voidReport(
         parseRouteId(req.params.id),
-        userId(req),
+        requestUserId(req),
         parseVoidProductionReportDto(req.body).reason,
       ),
     );
@@ -229,7 +225,7 @@ export class ProductionController {
         productionHandoverService.create(
           parseRouteId(req.params.id),
           parseSaveProductionHandoverDto(req.body),
-          userId(req),
+          requestUserId(req),
         ),
       201,
     );
@@ -252,7 +248,7 @@ export class ProductionController {
 
   postHandover = async (req: Request, res: Response) => {
     return handle(res, "Failed to post handover", "Handover posted", () =>
-      productionHandoverService.post(parseRouteId(req.params.id), userId(req)),
+      productionHandoverService.post(parseRouteId(req.params.id), requestUserId(req)),
     );
   };
 
@@ -260,7 +256,7 @@ export class ProductionController {
     return handle(res, "Failed to void handover", "Handover voided", () =>
       productionHandoverService.void(
         parseRouteId(req.params.id),
-        userId(req),
+        requestUserId(req),
         parseVoidProductionHandoverDto(req.body).reason,
       ),
     );
@@ -271,7 +267,7 @@ export class ProductionController {
       productionHandoverService.addPhotos(
         parseRouteId(req.params.id),
         Array.isArray(req.files) ? req.files : [],
-        userId(req),
+        requestUserId(req),
       ),
     );
   };
@@ -325,7 +321,7 @@ export class ProductionController {
         materialDispatchService.create(
           parseRouteId(req.params.id),
           parseSaveMaterialDispatchDto(req.body),
-          userId(req),
+          requestUserId(req),
         ),
       201,
     );
@@ -351,37 +347,37 @@ export class ProductionController {
 
   approveDispatch = async (req: Request, res: Response) => {
     return handle(res, "Failed to approve surat jalan", "Surat jalan approved", () =>
-      materialDispatchService.approve(parseRouteId(req.params.id), userId(req)),
+      materialDispatchService.approve(parseRouteId(req.params.id), requestUserId(req)),
     );
   };
 
   rejectDispatch = async (req: Request, res: Response) => {
     return handle(res, "Failed to reject surat jalan", "Surat jalan rejected", () =>
-      materialDispatchService.reject(parseRouteId(req.params.id), userId(req), parseVoidProductionHandoverDto(req.body).reason),
+      materialDispatchService.reject(parseRouteId(req.params.id), requestUserId(req), parseVoidProductionHandoverDto(req.body).reason),
     );
   };
 
   sendDispatch = async (req: Request, res: Response) => {
     return handle(res, "Failed to mark sent", "Material marked as sent", () =>
-      materialDispatchService.send(parseRouteId(req.params.id), userId(req), parseSendMaterialDispatchDto(req.body)),
+      materialDispatchService.send(parseRouteId(req.params.id), requestUserId(req), parseSendMaterialDispatchDto(req.body)),
     );
   };
 
   cancelDispatch = async (req: Request, res: Response) => {
     return handle(res, "Failed to cancel surat jalan", "Surat jalan cancelled", () =>
-      materialDispatchService.cancel(parseRouteId(req.params.id), userId(req), parseVoidProductionHandoverDto(req.body).reason),
+      materialDispatchService.cancel(parseRouteId(req.params.id), requestUserId(req), parseVoidProductionHandoverDto(req.body).reason),
     );
   };
 
   voidDispatch = async (req: Request, res: Response) => {
     return handle(res, "Failed to void surat jalan", "Surat jalan voided", () =>
-      materialDispatchService.void(parseRouteId(req.params.id), userId(req), parseVoidProductionHandoverDto(req.body).reason),
+      materialDispatchService.void(parseRouteId(req.params.id), requestUserId(req), parseVoidProductionHandoverDto(req.body).reason),
     );
   };
 
   addDispatchPhotos = async (req: Request, res: Response) => {
     return handle(res, "Failed to upload files", "Files uploaded", () =>
-      materialDispatchService.addPhotos(parseRouteId(req.params.id), Array.isArray(req.files) ? req.files : [], userId(req)),
+      materialDispatchService.addPhotos(parseRouteId(req.params.id), Array.isArray(req.files) ? req.files : [], requestUserId(req)),
     );
   };
 

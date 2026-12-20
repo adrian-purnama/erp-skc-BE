@@ -1,18 +1,11 @@
 import type { Request, Response } from "express";
 import { exportVendorInvoicePdf } from "./purchasingPdf";
-import { getUserPermissions } from "../../core/permissions/resolve.service";
 import { fail, handle } from "../../dto/httpResponse";
 import { parseRouteId } from "../../validation/parseParam";
 import { parseReasonDto, parseSaveVendorInvoiceDto, parseVendorInvoiceStatusFilter } from "../../validation/purchasing";
 import { queryString } from "../../validation/query";
-import type { PoActor } from "./purchaseOrder.service";
+import { poActor } from "./poActor";
 import { vendorInvoiceService } from "./vendorInvoice.service";
-
-async function actor(req: Request): Promise<PoActor> {
-  if (!req.user?._id) throw new Error("Unauthorized");
-  const perms = await getUserPermissions(req.user);
-  return { userId: String(req.user._id), superAdmin: perms.has("*") };
-}
 
 export class VendorInvoiceController {
   queue = async (_req: Request, res: Response) => {
@@ -49,7 +42,7 @@ export class VendorInvoiceController {
       res,
       "Failed to add vendor invoice",
       "Vendor invoice saved as draft",
-      async () => vendorInvoiceService.create(parseSaveVendorInvoiceDto(req.body), await actor(req)),
+      async () => vendorInvoiceService.create(parseSaveVendorInvoiceDto(req.body), await poActor(req)),
       201,
     );
   };
@@ -69,13 +62,13 @@ export class VendorInvoiceController {
 
   post = async (req: Request, res: Response) => {
     return handle(res, "Failed to post vendor invoice", "Vendor invoice posted", async () =>
-      vendorInvoiceService.post(parseRouteId(req.params.id), await actor(req)),
+      vendorInvoiceService.post(parseRouteId(req.params.id), await poActor(req)),
     );
   };
 
   void = async (req: Request, res: Response) => {
     return handle(res, "Failed to void vendor invoice", "Vendor invoice voided", async () =>
-      vendorInvoiceService.void(parseRouteId(req.params.id), parseReasonDto(req.body).reason, await actor(req)),
+      vendorInvoiceService.void(parseRouteId(req.params.id), parseReasonDto(req.body).reason, await poActor(req)),
     );
   };
 
@@ -84,7 +77,7 @@ export class VendorInvoiceController {
       vendorInvoiceService.addFiles(
         parseRouteId(req.params.id),
         Array.isArray(req.files) ? req.files : [],
-        await actor(req),
+        await poActor(req),
       ),
     );
   };

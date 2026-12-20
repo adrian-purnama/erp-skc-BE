@@ -48,6 +48,8 @@ describe("project public API", () => {
       customerId: String(C),
       customerContact: null,
       status: "win",
+      kind: "main",
+      parentProjectId: null,
       productionReleasedAt: null,
       productionReleasedBy: null,
     });
@@ -66,6 +68,7 @@ describe("project public API", () => {
       category: null,
       makeType: null,
       makeQty: null,
+      sourceItemId: null,
       isDeleted: false,
     });
   });
@@ -98,11 +101,16 @@ describe("project public API", () => {
       return null;
     });
     await markProjectWon(String(P));
-    await markProjectReleasedToProduction(String(P), U);
+    await markProjectReleasedToProduction({ id: String(P), kind: "main" }, U);
+    await markProjectReleasedToProduction({ id: String(P), kind: "sample" }, U);
     assert.deepEqual(updates[0], [String(P), { $set: { status: "win", loseReason: null, closeReason: null } }]);
     const [, released] = updates[1] as [string, { $set: Record<string, unknown> }];
     assert.equal(released.$set.status, "win");
     assert.ok(released.$set.productionReleasedAt instanceof Date);
     assert.deepEqual(released.$set.productionReleasedBy, new Types.ObjectId(U));
+    // A sample is released but not won.
+    const [, sample] = updates[2] as [string, { $set: Record<string, unknown> }];
+    assert.equal("status" in sample.$set, false);
+    assert.ok(sample.$set.productionReleasedAt instanceof Date);
   });
 });

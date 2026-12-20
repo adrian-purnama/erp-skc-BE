@@ -35,7 +35,7 @@ const OWNERS = {
       "projectShopDrawingBoq", "projectShopDrawingDocument", "projectShopDrawingItem",
     ],
     flat: [
-      "project", "projectCalendar", "projectDocument", "projectLooseFile", "projectRab",
+      "project", "projectBoqExcel", "projectCalendar", "projectDocument", "projectLooseFile", "projectRab",
       "projectRabChange", "projectSchedule", "projectShopDrawing", "projectShopDrawingBoq",
     ],
   },
@@ -57,14 +57,17 @@ const OWNERS = {
   customer: { models: ["customer"], flat: ["customer"] },
   termOfPayment: { models: ["termOfPayment"], flat: ["termOfPayment"] },
   appConfig: { models: ["appconfig"], flat: [] },
-  landing: { models: ["landingCategory", "landingPost"], flat: ["landing"] },
+  landing: { models: ["landingCategory", "landingPost"], flat: ["landing", "quoteRequest"] },
   notification: { models: ["notification"], flat: ["notification"] },
   // Contact sub-document schemas, embedded by customer and vendor.
   email: { models: ["email"], flat: [], sharedWith: ["customer", "vendor"] },
   phone: { models: ["phone"], flat: [], sharedWith: ["customer", "vendor"] },
-  otp: { models: ["otp"], flat: ["sendOtp"] },
-  auth: { models: [], flat: ["auth", "login", "register", "profile", "resetPassword"] },
-  admin: { models: ["shrinkRun"], flat: ["adminUser", "audit", "dashboardMetrics", "role", "shrinkDb"] },
+  otp: { models: ["otp"], flat: [] },
+  auth: {
+    models: [],
+    flat: ["auth", "dashboardMetrics", "login", "profile", "register", "resetPassword", "sendOtp"],
+  },
+  admin: { models: ["shrinkRun"], flat: ["adminUser", "audit", "role", "shrinkDb"] },
   workspace: { models: [], flat: ["workspace"] },
 };
 
@@ -77,7 +80,7 @@ const IDENTITY_READERS = ["auth", "admin"];
 const COMPOSITION = ["^src/index\\.ts$", "^src/scripts/", "^src/types\\.d\\.ts$", "^src/models/"];
 
 const alt = (xs) => `(${xs.join("|")})`;
-const flatPath = (stems) => `^src/(dto|validation)/${alt(stems)}(\\.dto)?\\.ts$`;
+const flatPath = (stems) => `^src/(dto|validation)/${alt(stems)}(\\.dto|\\.test)?\\.ts$`;
 /** Paths that count as `owner`'s own code. */
 const ownCode = (owner) => {
   const paths = [`^src/modules/${owner}/`];
@@ -104,7 +107,8 @@ const modelRules = Object.entries(OWNERS)
     severity: "error",
     from: {
       path: "^src/",
-      pathNot: [...ownCode(owner), ...(o.sharedWith ?? []).flatMap(ownCode), ...COMPOSITION],
+      // Tests may stub another module's model to fake the database.
+      pathNot: [...ownCode(owner), ...(o.sharedWith ?? []).flatMap(ownCode), ...COMPOSITION, "\\.test\\.ts$"],
     },
     to: { path: `^src/models/${alt(o.models)}\\.model\\.ts$`, dependencyTypesNot: ["type-only"] },
   }));
@@ -136,6 +140,16 @@ module.exports = {
         severity: "error",
         from: { path: flatPath(OWNERS[owner].flat) },
         to: { path: "^src/modules/", pathNot: [`^src/modules/${owner}/`, ...PUBLIC_ENTRY] },
+      })),
+    // ... and no other module may import those files directly: the owner's index.ts re-exports them.
+    ...Object.keys(OWNERS)
+      .filter((owner) => OWNERS[owner].flat.length)
+      .map((owner) => ({
+        name: `flat-of-${owner}-is-private`,
+        comment: `Only ${owner} may import its dto/validation files; use modules/${owner} (ADR-0001 rule 1).`,
+        severity: "error",
+        from: { path: "^src/", pathNot: [...ownCode(owner), ...COMPOSITION] },
+        to: { path: flatPath(OWNERS[owner].flat) },
       })),
     {
       name: "shared-not-into-modules",
@@ -176,7 +190,6 @@ module.exports = {
   ],
   options: {
     doNotFollow: { path: "node_modules" },
-    exclude: { path: "\\.test\\.ts$" },
     tsConfig: { fileName: "tsconfig.json" },
     parser: "swc",
     tsPreCompilationDeps: true,

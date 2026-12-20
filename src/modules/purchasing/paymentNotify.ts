@@ -7,6 +7,7 @@ import {
   type PurchasePaymentInterface,
 } from "../../models/purchasePayment.model";
 import { usersWithPermission } from "../../core/permissions/resolve.service";
+import { formatRpDigits } from "../../utils/document/text";
 import { STAGE_LABELS } from "./purchasePayment.planner";
 import { safeNotify } from "../notification";
 
@@ -16,11 +17,6 @@ export type PaymentNotifyKind = "submitted" | "approved_step" | "rejected" | "pa
 
 const SOURCE = "modules/purchasing/paymentNotify.ts";
 const APPROVALS_LINK = "/dashboard/purchasing/approvals";
-
-function rupiah(digits: string): string {
-  const n = Number(digits);
-  return Number.isFinite(n) ? `Rp ${new Intl.NumberFormat("id-ID").format(n)}` : digits;
-}
 
 /**
  * Inbox + email for payment steps. Approvers hear when it is their turn,
@@ -40,7 +36,7 @@ export async function notifyPaymentEvent(input: {
     const what = `${STAGE_LABELS[doc.stage]} ${doc.kind === "vendor" ? "payment" : "reimbursement"} to ${
       doc.payeeName || "the vendor"
     } for ${po?.number ?? "a PO"}`;
-    const summary = `${doc.number} · ${what} · ${rupiah(doc.amount)}`;
+    const summary = `${doc.number} · ${what} · ${formatRpDigits(doc.amount)}`;
     const paymentLink = `/dashboard/finance/payments?payment=${String(doc._id)}`;
     const owner = doc.createdBy ? [doc.createdBy] : [];
 

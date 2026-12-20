@@ -3,13 +3,7 @@ import type {
   UpdateTermOfPaymentDto,
 } from "../dto/termOfPayment.dto";
 import { asRecord } from "./asRecord";
-
-function requireTrimmed(raw: unknown, field: string): string {
-  if (typeof raw !== "string" || !raw.trim()) {
-    throw new Error(`${field} is required`);
-  }
-  return raw.trim();
-}
+import { requireTrimmed } from "./fields";
 
 export function parseCreateTermOfPaymentDto(
   body: unknown,

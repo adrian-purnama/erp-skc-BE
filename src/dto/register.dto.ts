@@ -1,4 +1,4 @@
-export interface registerInDto {
+export interface RegisterInDto {
     email:string;
     otp:string;
     password:string;

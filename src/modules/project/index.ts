@@ -19,10 +19,9 @@ export {
   type BoqLike,
   type RabUomPlan,
 } from "./projectRab.planner";
-export { projectRabService } from "./projectRab.service";
 export { filterCountedBoqs, sumLineTotals } from "./projectRabChange.planner";
-export { projectRabChangeService } from "./projectRabChange.service";
 export { loadRabUomPlan } from "./projectRabUomPlan";
+export { assertSubProjectOpenForWork } from "./projectSub.planner";
 export { shopDrawingItemLabel } from "./projectShared";
 export { loadShopDrawingSpecs } from "./projectShopDrawingSpec";
 export { sameAsVersionFor } from "./versionedProjectFile.service";
@@ -39,19 +38,29 @@ export {
   type ShrinkFileVersionResult,
 } from "./projectFileMaintenance";
 export {
+  addRabLabourLine,
+  commitRabChange,
+  discardRabChange,
+  findOpenRabChange,
   getProductionFileNames,
   getProjectRab,
   getProjectRef,
   getProjectRefs,
-  getShopDrawingItemRef,
   getShopDrawingFileNames,
+  getShopDrawingItemRef,
   getShopDrawingItemRefs,
+  hasLiveKerjaTambah,
+  latestRabRevision,
   listCurrentItemFiles,
   listLiveShopDrawingItems,
   listProjectRabs,
+  listRabLabourItems,
   listShopDrawingBoqs,
   markProjectReleasedToProduction,
   markProjectWon,
+  openProductionRabChange,
+  removeRabLabourLine,
+  saveRabLabourProcess,
   type ItemFileRefDto,
   type ProjectRabSnapshot,
   type ProjectRefDto,
@@ -83,3 +92,5 @@ export {
   type ProjectDocumentTaskOutDto,
   type ShopDrawingFileTaskOutDto,
 } from "./projectTasks";
+export type { ProjectCustomerContactDto } from "../../dto/project.dto";
+export type { ProjectShopDrawingBoqMaterialOutDto } from "../../dto/projectShopDrawingBoq.dto";

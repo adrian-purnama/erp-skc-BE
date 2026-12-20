@@ -4,6 +4,12 @@ import {
   type ProductionOrderInterface,
 } from "../../models/productionOrder.model";
 import { ProductionReportRepo } from "../../models/productionReport.model";
+import { toObjectIds } from "../../utils/ids";
+import type {
+  ProductionOrderStatusDto,
+  ProductionOrderSummaryOutDto,
+} from "../../dto/production.dto";
+import { productionService } from "./production.service";
 
 /** An SPK is live until it is cancelled. */
 export const LIVE_ORDER_FILTER = { status: { $ne: "cancelled" } } as const;
@@ -37,9 +43,6 @@ export type ProductionReportRefDto = {
   qtyDone: string;
   reportDate: string;
 };
-
-const toObjectIds = (ids: readonly string[]) =>
-  [...new Set(ids)].filter((id) => Types.ObjectId.isValid(id)).map((id) => new Types.ObjectId(id));
 
 /** SPKs of these projects; live ones only unless `includeCancelled`. */
 export async function listProductionOrders(
@@ -120,4 +123,12 @@ export async function listValidReports(by: {
     qtyDone: r.qtyDone,
     reportDate: r.reportDate,
   }));
+}
+
+/** SPKs as the SPK list shows them. */
+export function listSpkSummaries(filter: {
+  status?: ProductionOrderStatusDto;
+  assignedTo?: string;
+}): Promise<ProductionOrderSummaryOutDto[]> {
+  return productionService.listOrders(filter);
 }

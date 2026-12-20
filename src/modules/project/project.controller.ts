@@ -1,9 +1,11 @@
 import type { Request, Response } from "express";
-import { fail, handle, ok } from "../../dto/httpResponse";
+import { fail, handle, ok, type ApiResponseDto } from "../../dto/httpResponse";
+import { requestUserId } from "../../middleware/requireUser";
 import { parseRouteId } from "../../validation/parseParam";
 import { queryBool, queryString } from "../../validation/query";
 import {
   parseCreateProjectDto,
+  parseCreateSubProjectDto,
   parseUpdateProjectDto,
 } from "../../validation/project";
 import {
@@ -13,7 +15,6 @@ import {
 } from "../../validation/projectCalendar";
 import {
   parseProjectDocumentKind,
-  parseRenameProjectFileDto,
   parseSaveProjectDocumentPlanDto,
 } from "../../validation/projectDocument";
 import {
@@ -36,6 +37,7 @@ import {
   parseSaveProjectScheduleDto,
   parseSCurvePeriod,
 } from "../../validation/projectSchedule";
+import { parseRenameFileDto } from "../../validation/uploadFile";
 import { listAssignableUsers } from "../auth";
 import { projectBoqExcelService } from "./projectBoqExcel.service";
 import { projectCalendarService } from "./projectCalendar.service";
@@ -51,7 +53,7 @@ import { projectShopDrawingBoqService } from "./projectShopDrawingBoq.service";
 import { projectShopDrawingService } from "./projectShopDrawing.service";
 import { saveShopDrawingPlans } from "./projectShopDrawingPlan";
 import { projectLooseFileService } from "./projectLooseFile.service";
-import { projectService } from "./project.service";
+import { ActiveSubProjectsError, projectService } from "./project.service";
 
 async function streamDownload(
   res: Response,
@@ -82,16 +84,38 @@ async function streamDownload(
   }
 }
 
-function userId(req: Request): string {
-  if (!req.user?._id) throw new Error("Unauthorized");
-  return String(req.user._id);
-}
-
 export class ProjectController {
   list = async (req: Request, res: Response) => {
     const q = queryString(req.query.q);
     return handle(res, "Failed to list projects", "Projects retrieved", () =>
-      projectService.list(q),
+      projectService.list({ q, withSubProjects: queryBool(req.query.withSubProjects) }),
+    );
+  };
+
+  listSubProjects = async (req: Request, res: Response) => {
+    return handle(res, "Failed to list sub-projects", "Sub-projects retrieved", () =>
+      projectService.subProjects(parseRouteId(req.params.id)),
+    );
+  };
+
+  combinedItems = async (req: Request, res: Response) => {
+    return handle(res, "Failed to load combined items", "Combined items retrieved", () =>
+      projectService.combinedItems(parseRouteId(req.params.id)),
+    );
+  };
+
+  createSubProject = async (req: Request, res: Response) => {
+    return handle(
+      res,
+      "Failed to create sub-project",
+      "Sub-project created",
+      () =>
+        projectService.createSubProject(
+          parseRouteId(req.params.id),
+          parseCreateSubProjectDto(req.body),
+          requestUserId(req),
+        ),
+      201,
     );
   };
 
@@ -118,12 +142,25 @@ export class ProjectController {
   };
 
   update = async (req: Request, res: Response) => {
-    return handle(res, "Failed to update project", "Project updated", () =>
-      projectService.update(
-        parseRouteId(req.params.id),
-        parseUpdateProjectDto(req.body),
-      ),
-    );
+    try {
+      return ok(
+        res,
+        "Project updated",
+        await projectService.update(
+          parseRouteId(req.params.id),
+          parseUpdateProjectDto(req.body),
+        ),
+      );
+    } catch (error) {
+      if (error instanceof ActiveSubProjectsError) {
+        return res.status(409).json({
+          success: false,
+          message: error.message,
+          data: { activeSubProjects: error.subProjects },
+        } satisfies ApiResponseDto<{ activeSubProjects: string[] }>);
+      }
+      return fail(res, error, "Failed to update project");
+    }
   };
 
   remove = async (req: Request, res: Response) => {
@@ -202,7 +239,7 @@ export class ProjectController {
 
   renameDocument = async (req: Request, res: Response) => {
     return handle(res, "Failed to rename document", "Document renamed", () => {
-      const { originalFilename } = parseRenameProjectFileDto(req.body);
+      const { originalFilename } = parseRenameFileDto(req.body);
       return projectDocumentService.rename(
         parseRouteId(req.params.id),
         parseRouteId(req.params.docId),
@@ -261,7 +298,7 @@ export class ProjectController {
 
   renameLooseFile = async (req: Request, res: Response) => {
     return handle(res, "Failed to rename file", "File renamed", () => {
-      const { originalFilename } = parseRenameProjectFileDto(req.body);
+      const { originalFilename } = parseRenameFileDto(req.body);
       return projectLooseFileService.rename(
         parseRouteId(req.params.id),
         parseRouteId(req.params.fileId),
@@ -590,7 +627,7 @@ export class ProjectController {
         projectShopDrawingBoqService.upsert(
           parseRouteId(req.params.id),
           parseUpsertShopDrawingBoqDto(req.body),
-          userId(req),
+          requestUserId(req),
         ),
     );
   };
@@ -615,7 +652,7 @@ export class ProjectController {
       res,
       "Failed to load RAB",
       (data: unknown) => (data ? "RAB retrieved" : "No RAB"),
-      () => projectRabService.get(parseRouteId(req.params.id), userId(req)),
+      () => projectRabService.get(parseRouteId(req.params.id), requestUserId(req)),
     );
   };
 
@@ -629,7 +666,7 @@ export class ProjectController {
       const revision = queryString(req.query.revision) ?? "current";
       const { buffer, filename } = await projectRabExportService.export(
         id,
-        userId(req),
+        requestUserId(req),
         kindRaw as RabExportKind,
         revision,
       );
@@ -649,7 +686,7 @@ export class ProjectController {
 
   lockRab = async (req: Request, res: Response) => {
     return handle(res, "Failed to lock RAB", "RAB locked", () =>
-      projectRabService.lock(parseRouteId(req.params.id), userId(req)),
+      projectRabService.lock(parseRouteId(req.params.id), requestUserId(req)),
     );
   };
 
@@ -720,7 +757,7 @@ export class ProjectController {
       () =>
         projectRabService.addLabourLine(
           parseRouteId(req.params.id),
-          userId(req),
+          requestUserId(req),
           parseAddProjectRabLabourLineDto(req.body),
         ),
     );
@@ -797,7 +834,7 @@ export class ProjectController {
       () =>
         projectRabChangeService.open(
           parseRouteId(req.params.id),
-          userId(req),
+          requestUserId(req),
           parseOpenProjectRabChangeDto(req.body),
         ),
       201,
@@ -808,7 +845,7 @@ export class ProjectController {
     return handle(res, "Failed to commit RAB change", "RAB change committed", () =>
       projectRabChangeService.commit(
         parseRouteId(req.params.id),
-        userId(req),
+        requestUserId(req),
       ),
     );
   };
@@ -821,7 +858,7 @@ export class ProjectController {
       () =>
         projectRabChangeService.discard(
           parseRouteId(req.params.id),
-          userId(req),
+          requestUserId(req),
         ),
     );
   };
@@ -896,7 +933,7 @@ export class ProjectController {
 
   setScheduleBaseline = async (req: Request, res: Response) => {
     return handle(res, "Failed to set baseline", "Baseline set", () =>
-      projectScheduleService.setBaseline(parseRouteId(req.params.id), userId(req)),
+      projectScheduleService.setBaseline(parseRouteId(req.params.id), requestUserId(req)),
     );
   };
 

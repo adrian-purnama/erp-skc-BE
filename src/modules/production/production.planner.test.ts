@@ -23,6 +23,7 @@ function item(overrides: Partial<ReadinessItemInput> = {}): ReadinessItemInput {
 
 describe("evaluateReadiness", () => {
   const base = {
+    quotationRequired: true,
     wonQuotation: { revision: 2, quotationNumber: "QUO/1/R2" },
     rabStatus: "locked" as const,
     rabChangeOpen: false,
@@ -33,6 +34,14 @@ describe("evaluateReadiness", () => {
     assert.equal(r.ready, true);
     assert.equal(r.readyCount, 2);
     assert.ok(r.checks.every((c) => c.ok));
+  });
+
+  it("releases a sample without a quotation, but not without a locked RAB", () => {
+    const sample = { ...base, quotationRequired: false, wonQuotation: null, items: [item()] };
+    const r = evaluateReadiness(sample);
+    assert.equal(r.ready, true);
+    assert.equal(r.checks.some((c) => c.key === "quotation"), false);
+    assert.equal(evaluateReadiness({ ...sample, rabStatus: "draft" }).ready, false);
   });
 
   it("flags each missing piece per item", () => {

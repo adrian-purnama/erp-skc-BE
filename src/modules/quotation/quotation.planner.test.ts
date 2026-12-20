@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { rabCostFactor, rabLineKey } from "../project/projectRab.planner";
 import {
   quotationRabRisk,
   itemLineKey,
@@ -9,14 +8,18 @@ import {
   DEFAULT_QUOTATION_CHARGES,
   chargeLabel,
   computeTotals,
+  kerjaTambahSubject,
+  mainQuotationLines,
   quotationCharges,
   LABOUR_LINE_KEY,
   quotationNumber,
   repriceLines,
   sellPriceFromCost,
-  toRoman,
+  type PlannerLine,
   type SeedItem,
 } from "./quotation.planner";
+import { toRoman } from "../../utils/document/text";
+import { rabCostFactor, rabLineKey } from "../project";
 
 function boq(
   fileId: string,
@@ -46,6 +49,52 @@ function boq(
 function bare(itemId: string, name: string, makeQty: string, code?: string): SeedItem {
   return { shopDrawingItemId: itemId, itemName: name, makeQty, ...(code ? { itemCode: code } : {}) };
 }
+
+describe("kerja tambah quotation", () => {
+  const mainLine = (itemId: string, unitPrice: string): PlannerLine => ({
+    key: itemLineKey(itemId),
+    kind: "item",
+    shopDrawingItemId: itemId,
+    shopDrawingFileId: `${itemId}-file`,
+    description: `Agreed ${itemId}`,
+    qty: "20",
+    uom: "set",
+    costUnitPrice: "700",
+    unitPrice,
+    priceOverridden: false,
+    costKnown: true,
+  });
+
+  it("starts copied items at the main won price; new items stay unpriced", () => {
+    const previous = mainQuotationLines(
+      [
+        { id: "kt1", sourceItemId: "m1" },
+        { id: "kt2", sourceItemId: "gone" },
+        { id: "kt3", sourceItemId: null },
+      ],
+      [mainLine("m1", "1500000"), mainLine("m2", "9")],
+    );
+    const items = [
+      { shopDrawingItemId: "kt1", itemCode: "A1", itemName: "Cabinet", makeQty: "5" },
+      { shopDrawingItemId: "kt3", itemCode: "A2", itemName: "New sign", makeQty: "1" },
+    ];
+    const lines = buildSeedLines({ items, rabLines: null, markupPercent: "0", previous });
+    assert.deepEqual(
+      lines.map((l) => [l.key, l.description, l.qty, l.uom, l.unitPrice, l.priceOverridden]),
+      [
+        ["item:kt1", "Agreed m1", "5", "set", "1500000", true],
+        ["item:kt3", "New sign", "1", "unit", "0", false],
+      ],
+    );
+    // The agreed price survives a resync and a markup change.
+    const resynced = buildSeedLines({ items, rabLines: null, markupPercent: "30", previous: lines });
+    assert.equal(repriceLines(resynced, "30")[0]!.unitPrice, "1500000");
+  });
+
+  it("names the subject after the number and the main project", () => {
+    assert.equal(kerjaTambahSubject("PRJ/XII/2026/0004-KT2", "Klinik Sentosa"), "Kerja Tambah 2 - Klinik Sentosa");
+  });
+});
 
 describe("quotationNumber", () => {
   it("formats project number and revision", () => {

@@ -1,5 +1,27 @@
 import { Types } from "mongoose";
-import type { CancelPurchaseRequestInDto, CreatePurchaseRequestInDto, PayPurchasePaymentInDto, PurchasePaymentKindDto, PurchasePaymentStatusDto, PurchaseOrderLineInDto, PurchaseOrderStatusDto, PurchaseRabLineInDto, PurchaseRabStatusDto, PurchaseRequestLineInDto, PurchaseRequestStatusDto, PurchaseRealizationStatusDto, ReasonInDto, SavePurchaseOrdersInDto, SavePurchaseRabInDto, SaveRealizationInDto, SavePurchasePaymentInDto, SaveVendorInvoiceInDto, VendorInvoiceStatusDto, UpdatePurchaseRequestInDto } from "../dto/purchasing.dto";
+import type {
+  CancelPurchaseRequestInDto,
+  CreatePurchaseRequestInDto,
+  PayPurchasePaymentInDto,
+  PurchaseFlowKindDto,
+  PurchaseOrderLineInDto,
+  PurchaseOrderStatusDto,
+  PurchasePaymentKindDto,
+  PurchasePaymentStatusDto,
+  PurchaseRabLineInDto,
+  PurchaseRabStatusDto,
+  PurchaseRealizationStatusDto,
+  PurchaseRequestLineInDto,
+  PurchaseRequestStatusDto,
+  ReasonInDto,
+  SavePurchaseOrdersInDto,
+  SavePurchasePaymentInDto,
+  SavePurchaseRabInDto,
+  SaveRealizationInDto,
+  SaveVendorInvoiceInDto,
+  UpdatePurchaseRequestInDto,
+  VendorInvoiceStatusDto,
+} from "../dto/purchasing.dto";
 import { PURCHASE_ORDER_STATUSES } from "../models/purchaseOrder.model";
 import {
   PURCHASE_PAYMENT_KINDS,
@@ -13,29 +35,12 @@ import { PURCHASE_REQUEST_STATUSES } from "../models/purchaseRequest.model";
 import { asRecord } from "./asRecord";
 import { parsePositiveQty } from "./qty";
 import { parseChargeList, parseRupiah } from "./charge";
+import { parseObjectId, parseText, YMD } from "./fields";
 
-const YMD = /^\d{4}-\d{2}-\d{2}$/;
 const NOTES_MAX = 2000;
 const LINE_NOTE_MAX = 300;
 const REASON_MAX = 500;
 const LINES_MAX = 200;
-
-function parseObjectId(raw: unknown, field: string): string {
-  if (typeof raw !== "string" || !Types.ObjectId.isValid(raw)) {
-    throw new Error(`${field} is required`);
-  }
-  return raw;
-}
-
-function parseText(raw: unknown, field: string, max: number): string {
-  if (raw === undefined || raw === null) return "";
-  if (typeof raw !== "string") throw new Error(`${field} must be text`);
-  const text = raw.trim();
-  if (text.length > max) {
-    throw new Error(`${field} must be at most ${max} characters`);
-  }
-  return text;
-}
 
 function parseYmd(raw: unknown, field: string): string {
   if (typeof raw !== "string" || !YMD.test(raw.trim())) {
@@ -105,6 +110,21 @@ export function parsePurchaseRequestStatusFilter(
     throw new Error(`status must be one of: ${PURCHASE_REQUEST_STATUSES.join(", ")}`);
   }
   return raw as PurchaseRequestStatusDto;
+}
+
+const PURCHASE_FLOW_KINDS = [
+  "request",
+  "order",
+  "realization",
+  "invoice",
+  "payment",
+  "spk",
+] as const satisfies readonly PurchaseFlowKindDto[];
+
+export function parsePurchaseFlowKind(raw: string | undefined): PurchaseFlowKindDto {
+  const kind = PURCHASE_FLOW_KINDS.find((k) => k === raw);
+  if (!kind) throw new Error("kind must be request, order, realization, invoice, payment or spk");
+  return kind;
 }
 
 /** Optional ObjectId from a query string. */

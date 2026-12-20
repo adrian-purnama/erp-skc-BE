@@ -2,15 +2,18 @@ import { Types } from "mongoose";
 import { FolderRepo } from "../../models/folder.model";
 import { ItemRepo, type ItemInterface } from "../../models/item.model";
 import { ItemUomRepo, type ItemUomRoundingMode } from "../../models/itemUom.model";
+import { toObjectIds, type MaybeId } from "../../utils/ids";
 import { getUomsByIds } from "../uom";
 import { folderPathUp } from "./folderPath";
-
-type IdLike = Types.ObjectId | string;
-
-const toObjectIds = (ids: readonly IdLike[]) =>
-  [...new Set(ids.map(String))]
-    .filter((id) => Types.ObjectId.isValid(id))
-    .map((id) => new Types.ObjectId(id));
+import type {
+  ItemOutDto,
+  ItemTarifOutDto,
+  ItemType,
+  ItemUomOutDto,
+} from "../../dto/itemMaster.dto";
+import { itemMasterService } from "./itemMaster.service";
+import { itemTarifService } from "./itemTarif.service";
+import { itemUomService } from "./itemUom.service";
 
 /** An item as other modules see it (any status: documents keep old items). */
 export type ItemRefDto = {
@@ -34,7 +37,7 @@ type ItemLean = {
 };
 
 /** Items by id, keyed by id. Unknown ids are absent. */
-export async function getItemRefs(ids: readonly IdLike[]): Promise<Map<string, ItemRefDto>> {
+export async function getItemRefs(ids: readonly MaybeId[]): Promise<Map<string, ItemRefDto>> {
   const oids = toObjectIds(ids);
   if (oids.length === 0) return new Map();
   const docs = (await ItemRepo.model
@@ -61,7 +64,7 @@ export async function getItemRefs(ids: readonly IdLike[]): Promise<Map<string, I
 type FolderLean = { _id: Types.ObjectId; name: string; parentId?: Types.ObjectId | null };
 
 /** Folder names from the root down to each item's folder, keyed by item id. */
-export async function getItemFolderPaths(itemIds: readonly IdLike[]): Promise<Map<string, string[]>> {
+export async function getItemFolderPaths(itemIds: readonly MaybeId[]): Promise<Map<string, string[]>> {
   const items = await getItemRefs(itemIds);
   const out = new Map<string, string[]>();
   if (items.size === 0) return out;
@@ -107,7 +110,7 @@ type ItemUomLean = {
 };
 
 /** Every UoM row of these items, in stored order (rules that pick "the first" rely on it). */
-export async function getItemUomRows(itemIds: readonly IdLike[]): Promise<ItemUomRowDto[]> {
+export async function getItemUomRows(itemIds: readonly MaybeId[]): Promise<ItemUomRowDto[]> {
   const oids = toObjectIds(itemIds);
   if (oids.length === 0) return [];
   const rows = (await ItemUomRepo.model
@@ -140,4 +143,35 @@ export async function assertItemUomsBelong(
   for (const line of lines) {
     if (itemByUom.get(line.itemUomId) !== line.materialItemId) throw new Error(message);
   }
+}
+
+// ── Active catalog: items, their UoMs and tarifs, for pickers and pricing ──
+
+/** Active items, optionally of one type. */
+export function listActiveItems(itemType?: ItemType): Promise<ItemOutDto[]> {
+  return itemMasterService.listActiveItems(itemType);
+}
+
+/** The item, or null when it is unknown or inactive. */
+export function getActiveItem(id: string): Promise<ItemOutDto | null> {
+  return itemMasterService.getActiveById(id);
+}
+
+export function listItemUoms(itemId: string): Promise<ItemUomOutDto[]> {
+  return itemUomService.listByItem(itemId);
+}
+
+/** item id → its UoMs. */
+export function listUomsOfItems(itemIds: string[]): Promise<Map<string, ItemUomOutDto[]>> {
+  return itemUomService.listByItems(itemIds);
+}
+
+/** The tarif in force on `asOfYmd`, or null. */
+export function resolveItemTarif(itemId: string, asOfYmd: string): Promise<ItemTarifOutDto | null> {
+  return itemTarifService.resolveAsOf(itemId, asOfYmd);
+}
+
+/** Which of `itemIds` have a tarif in force on `asOfYmd`. */
+export function itemIdsWithTarif(itemIds: string[], asOfYmd: string): Promise<Set<string>> {
+  return itemTarifService.itemIdsWithTarifAsOf(itemIds, asOfYmd);
 }

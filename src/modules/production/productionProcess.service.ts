@@ -4,9 +4,14 @@ import { ProductionOrderRepo } from "../../models/productionOrder.model";
 import { logger } from "../../core/logger";
 import { userEmailsById } from "../auth";
 import {
+  addRabLabourLine,
+  commitRabChange,
+  discardRabChange,
+  findOpenRabChange,
   getProjectRef,
-  projectRabChangeService,
-  projectRabService,
+  openProductionRabChange,
+  removeRabLabourLine,
+  saveRabLabourProcess,
 } from "../project";
 import { countLivePurchasesForSpks } from "../purchasing";
 import {
@@ -38,9 +43,9 @@ export class ProductionProcessService {
     if (!project.productionReleasedAt) {
       throw new Error("Release the project to production before setting up its process");
     }
-    const open = await projectRabChangeService.findOpenDraft(projectId);
+    const open = await findOpenRabChange(projectId);
     if (open) {
-      const by = (await userEmailsById([String(open.openedBy)])).get(String(open.openedBy));
+      const by = (await userEmailsById([open.openedBy])).get(open.openedBy);
       throw new Error(
         `A RAB change is already open${by ? ` by ${by}` : ""}: commit or discard it first`,
       );
@@ -110,13 +115,13 @@ export class ProductionProcessService {
       );
     }
 
-    await projectRabChangeService.open(projectId, userId, { reason: input.reason }, "production");
+    await openProductionRabChange(projectId, userId, { reason: input.reason });
     try {
       for (const line of removed) {
-        await projectRabService.removeLabourLine(projectId, line.key);
+        await removeRabLabourLine(projectId, line.key);
       }
       for (const row of added) {
-        await projectRabService.addLabourLine(projectId, userId, {
+        await addRabLabourLine(projectId, userId, {
           shopDrawingItemId: itemId,
           itemId: row.add!.labourItemId,
           itemUomId: row.add!.labourUomId,
@@ -124,7 +129,7 @@ export class ProductionProcessService {
           unitPrice: row.add!.unitPrice,
         });
       }
-      await projectRabService.saveLabourProcess(projectId, {
+      await saveRabLabourProcess(projectId, {
         shopDrawingItemId: itemId,
         lines: rows.map((r) => ({
           key: r.key,
@@ -134,10 +139,10 @@ export class ProductionProcessService {
           weightPercent: r.weightPercent,
         })),
       });
-      await projectRabChangeService.commit(projectId, userId);
+      await commitRabChange(projectId, userId);
     } catch (error) {
       try {
-        await projectRabChangeService.discard(projectId, userId);
+        await discardRabChange(projectId, userId);
       } catch (discardError) {
         logger.error(
           `Failed to discard production process change: ${discardError instanceof Error ? discardError.message : String(discardError)}`,

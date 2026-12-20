@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import type { ApiResponseDto } from "../../dto/httpResponse";
 import type { ProjectQuotationOutDto } from "../../dto/projectQuotation.dto";
 import { fail, handle, ok } from "../../dto/httpResponse";
+import { requestUserId } from "../../middleware/requireUser";
 import { parseRouteId } from "../../validation/parseParam";
 import { queryString } from "../../validation/query";
 import {
@@ -27,11 +28,6 @@ function rabRiskConflict(res: Response, error: QuotationRabRiskError) {
   } satisfies ApiResponseDto<{ code: "RAB_RISK"; reasons: string[] }>);
 }
 
-function userId(req: Request): string {
-  if (!req.user?._id) throw new Error("Unauthorized");
-  return String(req.user._id);
-}
-
 export class QuotationController {
   overview = async (req: Request, res: Response) => {
     return handle(res, "Failed to load quotations", "Quotations retrieved", () =>
@@ -47,7 +43,7 @@ export class QuotationController {
       () =>
         quotationService.createDraft(
           parseRouteId(req.params.projectId),
-          userId(req),
+          requestUserId(req),
         ),
       201,
     );
@@ -93,7 +89,7 @@ export class QuotationController {
 
   issue = async (req: Request, res: Response) => {
     return this.issueLike(res, "Quotation issued", "Failed to issue quotation", () =>
-      quotationService.issue(parseRouteId(req.params.id), userId(req)),
+      quotationService.issue(parseRouteId(req.params.id), requestUserId(req)),
     );
   };
 
@@ -107,7 +103,7 @@ export class QuotationController {
           const body = parseReissueQuotationDto(req.body);
           return quotationService.reissue(
             parseRouteId(req.params.id),
-            userId(req),
+            requestUserId(req),
             body.validUntil,
             body.acknowledgeRisk,
           );
@@ -121,7 +117,7 @@ export class QuotationController {
       return ok(
         res,
         "Quotation marked as won",
-        await quotationService.markWon(parseRouteId(req.params.id), userId(req), acknowledgeRisk),
+        await quotationService.markWon(parseRouteId(req.params.id), requestUserId(req), acknowledgeRisk),
       );
     } catch (error) {
       if (error instanceof QuotationRabRiskError) return rabRiskConflict(res, error);

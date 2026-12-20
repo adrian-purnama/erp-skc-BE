@@ -1,6 +1,7 @@
 import { Types } from "mongoose";
 import type {
   CreateProjectDto,
+  CreateSubProjectDto,
   ProjectCustomerContactDto,
   UpdateProjectDto,
 } from "../dto/project.dto";
@@ -16,6 +17,7 @@ import {
 } from "../models/project.model";
 import { asRecord } from "./asRecord";
 import { parseYmdPair } from "./projectSchedule";
+import { parsePositiveQty } from "./qty";
 
 function parseContactMap(raw: unknown): Record<string, string> {
   if (raw === undefined || raw === null) return {};
@@ -159,6 +161,32 @@ export function parseCreateProjectDto(body: unknown): CreateProjectDto {
   };
 }
 
+export function parseCreateSubProjectDto(body: unknown): CreateSubProjectDto {
+  const row = asRecord(body);
+  if (row.kind !== "sample" && row.kind !== "extra") {
+    throw new Error("kind must be sample or extra");
+  }
+  const name = typeof row.name === "string" ? row.name.trim() : "";
+  if (!name) throw new Error("name is required");
+  const [plannedStartDate, plannedFinishDate] = parseYmdPair(
+    row.plannedStartDate,
+    row.plannedFinishDate,
+    "Planned dates",
+  );
+  const rawItems = row.items ?? [];
+  if (!Array.isArray(rawItems)) throw new Error("items must be an array");
+  const seen = new Set<string>();
+  const items = rawItems.map((raw) => {
+    const item = asRecord(raw);
+    const itemId = typeof item.itemId === "string" ? item.itemId.trim() : "";
+    if (!Types.ObjectId.isValid(itemId)) throw new Error("items: itemId is invalid");
+    if (seen.has(itemId)) throw new Error("An item can be picked only once");
+    seen.add(itemId);
+    return { itemId, qty: parsePositiveQty(item.qty, "Qty") };
+  });
+  return { kind: row.kind, name, plannedStartDate, plannedFinishDate, items };
+}
+
 export function parseUpdateProjectDto(body: unknown): UpdateProjectDto {
   const row = asRecord(body);
   const patch: UpdateProjectDto = {};
@@ -218,5 +246,6 @@ export function parseUpdateProjectDto(body: unknown): UpdateProjectDto {
   if (Object.keys(patch).length === 0) {
     throw new Error("No fields to update");
   }
+  if (row.acknowledgeActiveSubProjects === true) patch.acknowledgeActiveSubProjects = true;
   return patch;
 }

@@ -4,15 +4,15 @@ import type {
   MaterialDispatchOutDto,
   ProductionMaterialAtVendorOutDto,
 } from "../../dto/production.dto";
-import type { ProjectRabUserRefOutDto } from "../../dto/projectRab.dto";
 import {
   MATERIAL_DISPATCH_HOLDING,
   MaterialDispatchRepo,
   type MaterialDispatchInterface,
 } from "../../models/materialDispatch.model";
 import type { ProductionOrderInterface } from "../../models/productionOrder.model";
-import { userEmailsById } from "../auth";
+import { userEmailsById, type UserRefLite } from "../auth";
 import { formatDecimal } from "../../utils/decimal";
+import { isoOrNull } from "../../utils/time";
 import { labourItemIds, loadItemMeta } from "../itemMaster";
 import { getPurchaseOrderNumbers } from "../purchasing";
 import type { DispatchableMaterial } from "./production.planner";
@@ -23,10 +23,6 @@ import { getVendorNames, getVendorRef } from "../vendor";
 
 type LeanOrder = ProductionOrderInterface & { _id: Types.ObjectId };
 export type LeanDispatch = MaterialDispatchInterface & { _id: Types.ObjectId };
-
-function iso(d: Date | null | undefined): string | null {
-  return d ? d.toISOString() : null;
-}
 
 function key(materialItemId: string, itemUomId: string): string {
   return `${materialItemId}:${itemUomId}`;
@@ -158,7 +154,7 @@ export async function dispatchesOut(orderId: Types.ObjectId): Promise<MaterialDi
         .map(String),
     ),
   ]);
-  const ref = (oid: Types.ObjectId | null | undefined): ProjectRabUserRefOutDto | null =>
+  const ref = (oid: Types.ObjectId | null | undefined): UserRefLite | null =>
     oid ? { id: String(oid), name: names.get(String(oid)) ?? String(oid) } : null;
   return docs.map((d) => ({
     id: String(d._id),
@@ -188,20 +184,20 @@ export async function dispatchesOut(orderId: Types.ObjectId): Promise<MaterialDi
       uploadedAt: p.uploadedAt.toISOString(),
     })),
     createdBy: ref(d.createdBy),
-    createdAt: iso(d.createdAt),
-    submittedAt: iso(d.submittedAt),
+    createdAt: isoOrNull(d.createdAt),
+    submittedAt: isoOrNull(d.submittedAt),
     approvedBy: ref(d.approvedBy),
-    approvedAt: iso(d.approvedAt),
+    approvedAt: isoOrNull(d.approvedAt),
     rejectedBy: ref(d.rejectedBy),
-    rejectedAt: iso(d.rejectedAt),
+    rejectedAt: isoOrNull(d.rejectedAt),
     rejectReason: d.rejectReason ?? "",
     sentBy: ref(d.sentBy),
-    sentAt: iso(d.sentAt),
+    sentAt: isoOrNull(d.sentAt),
     cancelledBy: ref(d.cancelledBy),
-    cancelledAt: iso(d.cancelledAt),
+    cancelledAt: isoOrNull(d.cancelledAt),
     cancelReason: d.cancelReason ?? "",
     voidedBy: ref(d.voidedBy),
-    voidedAt: iso(d.voidedAt),
+    voidedAt: isoOrNull(d.voidedAt),
     voidReason: d.voidReason ?? "",
   }));
 }

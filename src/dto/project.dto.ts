@@ -1,6 +1,7 @@
 import type {
   ProjectCloseReason,
   ProjectGender,
+  ProjectKind,
   ProjectLoseReason,
   ProjectStatus,
 } from "../models/project.model";
@@ -35,6 +36,24 @@ export type UpdateProjectDto = {
   /** Sent together; null clears. */
   plannedStartDate?: string | null;
   plannedFinishDate?: string | null;
+  /** Finish or drop a main project although sub-projects of it are still active. */
+  acknowledgeActiveSubProjects?: boolean;
+};
+
+/** A new sample or kerja tambah: the main project's items to copy into it, each with its qty. */
+export type CreateSubProjectDto = {
+  kind: Exclude<ProjectKind, "main">;
+  name: string;
+  plannedStartDate: string | null;
+  plannedFinishDate: string | null;
+  items: Array<{ itemId: string; qty: string }>;
+};
+
+/** The main project of a sub-project. */
+export type ProjectParentOutDto = {
+  id: string;
+  projectNumber: string;
+  name: string;
 };
 
 export type ProjectListItemOutDto = {
@@ -44,6 +63,9 @@ export type ProjectListItemOutDto = {
   customerId: string;
   customerName: string | null;
   projectNumber: string;
+  kind: ProjectKind;
+  /** Set on sub-projects. */
+  parent: ProjectParentOutDto | null;
   status: ProjectStatus;
   loseReason: ProjectLoseReason | null;
   closeReason: ProjectCloseReason | null;
@@ -55,8 +77,52 @@ export type ProjectListItemOutDto = {
   plannedFinishDate: string | null;
 };
 
-/** Money/progress roll-up shown on the project list. Money is IDR digits. */
+/** One row of a main project's money: itself, its kerja tambah, its samples or all of them. */
+export type ProjectMoneyOutDto = {
+  /** Quotation grand total(s), PPN included. */
+  contractValue: string | null;
+  /** RAB cost. */
+  budget: string | null;
+  /** Contract before tax minus RAB cost; null while a part of it is unknown. */
+  plannedMargin: string | null;
+  actualCost: string;
+};
+
+/**
+ * A main project together with its won kerja tambah and its samples (locked
+ * RAB). A lost or cancelled one counts only what was bought for it.
+ */
+export type ProjectRollupOutDto = {
+  total: ProjectMoneyOutDto;
+  main: ProjectMoneyOutDto;
+  /** Null when no kerja tambah counts yet. */
+  extra: ProjectMoneyOutDto | null;
+  /** Null when no sample counts yet. */
+  sample: ProjectMoneyOutDto | null;
+  /** Issued kerja tambah quotations not won yet; never part of the total. */
+  waitingValue: string | null;
+  waitingCount: number;
+  /** Project numbers without a priced RAB: they keep the total margin unknown. */
+  marginMissing: string[];
+};
+
+/** Per main project item: qty copied to its sub-projects. Decimal strings. */
+export type ProjectCombinedItemOutDto = {
+  itemId: string;
+  /** On won kerja tambah: made on top of the main qty. */
+  extraWon: string;
+  /** On kerja tambah the customer has not accepted yet. */
+  extraWaiting: string;
+  sample: string;
+};
+
+/**
+ * Money/progress roll-up shown on the project list. Money is IDR digits. All
+ * figures are this project alone, except `rollup`.
+ */
 export type ProjectSummaryOutDto = {
+  /** Set on a main project with kerja tambah or samples that change its money. */
+  rollup: ProjectRollupOutDto | null;
   /** Won quotation grand total, else latest issued one; null if none. */
   contractValue: string | null;
   contractStatus: "won" | "issued" | null;

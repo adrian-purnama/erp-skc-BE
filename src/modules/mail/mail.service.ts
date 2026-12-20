@@ -1,6 +1,7 @@
 import nodemailer, { type SendMailOptions, type Transporter } from "nodemailer";
 import { env } from "../../core/env";
 import { logger } from "../../core/logger";
+import { escapeHtml } from "../../utils/shared";
 import { appConfigService, loadAppLogo, loadCompanyLogo } from "../appConfig";
 
 const sans =
@@ -27,14 +28,6 @@ const POWERED_BY_URL = "https://oursolution.id";
 const LOGO_CID = "company-logo@erp";
 /** Image types mail clients show inline (SVG and WebP are not reliable). */
 const INLINE_LOGO_TYPES = new Set(["image/png", "image/jpeg", "image/jpg", "image/gif"]);
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
 
 function trimSlash(url: string): string {
   return url.replace(/\/+$/, "");

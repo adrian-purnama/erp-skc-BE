@@ -1,6 +1,7 @@
 import Decimal from "decimal.js";
 import { Types } from "mongoose";
 import { withTx } from "../../core/audit/context";
+import { allocateDocumentNumber } from "../../core/documentNumber";
 import type {
   CreatePurchaseRequestInDto,
   PurchaseRequestLineInDto,
@@ -14,7 +15,6 @@ import type {
   PurchasingSpkOutDto,
   UpdatePurchaseRequestInDto,
 } from "../../dto/purchasing.dto";
-import type { ProjectRabUserRefOutDto } from "../../dto/projectRab.dto";
 import { PurchaseRabRepo, type PurchaseRabInterface } from "../../models/purchaseRab.model";
 import {
   PurchaseRequestRepo,
@@ -22,17 +22,18 @@ import {
 } from "../../models/purchaseRequest.model";
 import { PurchaseOrderRepo } from "../../models/purchaseOrder.model";
 import { PurchasingSeqCounterModel } from "../../models/seqCounter.model";
-import { userEmailsById } from "../auth";
+import { userEmailsById, type UserRefLite } from "../auth";
 import {
   assertItemUomsBelong,
-  itemMasterService,
-  itemUomService,
+  listActiveItems,
+  listUomsOfItems,
   loadItemMeta,
 } from "../itemMaster";
 import { formatDecimal } from "../../utils/decimal";
-import { numberingPeriod } from "../../utils/numbering";
+import { isoOrNull } from "../../utils/time";
 import {
   getProjectRab,
+  assertSubProjectOpenForWork,
   getProjectRef,
   getProjectRefs,
   getShopDrawingItemRef,
@@ -79,22 +80,11 @@ export type PurchasingViewer = {
 
 const SPK_REQUESTABLE: readonly SpkStatus[] = ["released", "in_progress"];
 
-function iso(d: Date | null | undefined): string | null {
-  return d ? d.toISOString() : null;
-}
-
-async function allocateRequestNumber(): Promise<string> {
-  const parts = numberingPeriod();
-  const scopeKey = `spp:${parts.scopeKey}`;
-  const counter = await PurchasingSeqCounterModel.findOneAndUpdate(
-    { scopeKey },
-    { $inc: { nextSeq: 1 }, $setOnInsert: { scopeKey } },
-    { upsert: true, returnDocument: "after" },
-  ).exec();
-  if (!counter || counter.nextSeq < 1) {
-    throw new Error("Failed to allocate SPP number");
-  }
-  return `SPP/${parts.roman}/${parts.year}/${String(counter.nextSeq).padStart(4, "0")}`;
+function allocateRequestNumber(): Promise<string> {
+  return allocateDocumentNumber(
+    PurchasingSeqCounterModel,
+    { prefix: "SPP", scope: "spp", label: "SPP" },
+  );
 }
 
 async function requireRequest(id: string): Promise<LeanRequest> {
@@ -262,8 +252,8 @@ export class PurchasingService {
    * are included: an outsource SPK requests its vendor fee as a labour item.
    */
   async listMaterials(): Promise<PurchasingMaterialOutDto[]> {
-    const items = await itemMasterService.listActiveItems();
-    const uomsByItem = await itemUomService.listByItems(items.map((i) => i.id));
+    const items = await listActiveItems();
+    const uomsByItem = await listUomsOfItems(items.map((i) => i.id));
     return items.map((item) => ({
       id: item.id,
       itemId: item.itemId,
@@ -496,7 +486,7 @@ export class PurchasingService {
         .exec(),
     ]);
     const vendorName = await getVendorNames(pos.map((p) => p.vendorId));
-    const ref = (oid: Types.ObjectId | null | undefined): ProjectRabUserRefOutDto | null =>
+    const ref = (oid: Types.ObjectId | null | undefined): UserRefLite | null =>
       oid ? { id: String(oid), name: names.get(String(oid)) ?? String(oid) } : null;
     return {
       ...summary!,
@@ -525,10 +515,10 @@ export class PurchasingService {
         };
       }),
       submittedBy: ref(doc.submittedBy),
-      cancelledAt: iso(doc.cancelledAt),
+      cancelledAt: isoOrNull(doc.cancelledAt),
       cancelledBy: ref(doc.cancelledBy),
       cancelReason: doc.cancelReason ?? "",
-      declinedAt: iso(doc.declinedAt),
+      declinedAt: isoOrNull(doc.declinedAt),
       declinedBy: ref(doc.declinedBy),
       declineReason: doc.declineReason ?? "",
       receivedBy: ref(doc.receivedBy),
@@ -559,7 +549,7 @@ export class PurchasingService {
     if (input.productionOrderId) {
       order = await requireOrder(input.productionOrderId);
       projectId = String(order.projectId);
-      await requireReleasedProject(projectId);
+      assertSubProjectOpenForWork(await requireReleasedProject(projectId));
       if (!SPK_REQUESTABLE.includes(order.status)) {
         throw new Error("Materials can only be requested for a released or in-progress SPK");
       }
@@ -788,9 +778,9 @@ export class PurchasingService {
         requestedBy: createdBy
           ? { id: createdBy, name: names.get(createdBy) ?? createdBy }
           : null,
-        receivedAt: iso(d.receivedAt),
-        createdAt: iso(d.createdAt),
-        submittedAt: iso(d.submittedAt),
+        receivedAt: isoOrNull(d.receivedAt),
+        createdAt: isoOrNull(d.createdAt),
+        submittedAt: isoOrNull(d.submittedAt),
       };
     });
   }

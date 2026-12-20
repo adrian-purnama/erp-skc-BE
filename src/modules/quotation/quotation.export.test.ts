@@ -61,6 +61,7 @@ function sample(overrides: Partial<ProjectQuotationOutDto> = {}): ProjectQuotati
     status: "issued",
     rabRevision: 1,
     rabRisk: null,
+    mainQuotation: null,
     grandTotal: "2498",
     createdAt: null,
     createdBy: null,
@@ -253,6 +254,11 @@ describe("buildQuotationDocument", () => {
 
   it("marks drafts in the title", () => {
     assert.match(buildQuotationDocument(sample({ status: "draft" })).title, /DRAFT/);
+    assert.equal(buildQuotationDocument(sample()).meta.right.some(([l]) => l === "Referensi"), false);
+    const extra = sample({
+      mainQuotation: { quotationNumber: "QUO/PRJ-000/R3", discountType: "percent", discountValue: "5" },
+    });
+    assert.deepEqual(buildQuotationDocument(extra).meta.right.at(-1), ["Referensi", "QUO/PRJ-000/R3"]);
   });
 });
 

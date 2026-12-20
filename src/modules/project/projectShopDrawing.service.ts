@@ -117,7 +117,7 @@ async function isRabLockedWithoutChange(projectId: string): Promise<boolean> {
   return locked && !change;
 }
 
-function shopDrawingOriginalFilename(
+export function shopDrawingOriginalFilename(
   version: number,
   itemName: string,
   sourceFilename: string,

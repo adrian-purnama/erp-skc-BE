@@ -1,10 +1,10 @@
 import Decimal from "decimal.js";
 import { Types } from "mongoose";
 import { withTx } from "../../core/audit/context";
+import { allocateDocumentNumber } from "../../core/documentNumber";
 import type { OpenRequestLineOutDto, PurchaseOrderLineOutDto, PurchaseOrderOutDto, PurchaseOrderRabCompareLineOutDto, PurchaseOrderRabCompareOutDto, PurchaseOrderStatusDto, PurchaseOrderSummaryOutDto, PurchasingOptionOutDto, SavePurchaseOrderInDto, SavePurchaseOrdersInDto, SavePurchaseOrdersOutDto, VendorPriceOutDto } from "../../dto/purchasing.dto";
 import type { PurchaseChargeAmountsDto, RealizationChargeInDto } from "../../dto/charge.dto";
 import { userHasPermission, usersWithPermission } from "../../core/permissions/resolve.service";
-import type { ProjectRabUserRefOutDto } from "../../dto/projectRab.dto";
 import { PurchaseRabRepo } from "../../models/purchaseRab.model";
 import {
   PURCHASE_ORDER_HOLDING_QUERY,
@@ -20,10 +20,9 @@ import {
   type PurchaseRequestLine,
 } from "../../models/purchaseRequest.model";
 import { PurchasingSeqCounterModel } from "../../models/seqCounter.model";
-import { getUserRef, userEmailsById } from "../auth";
+import { getUserRef, userEmailsById, type UserRefLite } from "../auth";
 import { loadItemMeta } from "../itemMaster";
 import { formatDecimal } from "../../utils/decimal";
-import { numberingPeriod } from "../../utils/numbering";
 import {
   getProjectRab,
   getProjectRefs,
@@ -54,12 +53,14 @@ import { companyLetterhead, loadCompanyLogo } from "../appConfig";
 import {
   formatExportYmd,
   formatLongDate,
+  formatRpDigits,
   safeFilenamePart,
   splitLines,
   ymdLong,
 } from "../../utils/document/text";
 import { notifyPurchaseOrderEvent } from "./purchasingNotify";
 import { PurchasePaymentRepo } from "../../models/purchasePayment.model";
+import { isoOrNull } from "../../utils/time";
 import {
   PURCHASING_BUCKET,
   deleteQuotation,
@@ -135,20 +136,11 @@ const CLEAR_APPROVAL = {
   approved1ByName: "",
 };
 
-function iso(d: Date | null | undefined): string | null {
-  return d ? d.toISOString() : null;
-}
-
-async function allocateOrderNumber(): Promise<string> {
-  const parts = numberingPeriod();
-  const scopeKey = `po:${parts.scopeKey}`;
-  const counter = await PurchasingSeqCounterModel.findOneAndUpdate(
-    { scopeKey },
-    { $inc: { nextSeq: 1 }, $setOnInsert: { scopeKey } },
-    { upsert: true, returnDocument: "after" },
-  ).exec();
-  if (!counter || counter.nextSeq < 1) throw new Error("Failed to allocate PO number");
-  return `PO/${parts.roman}/${parts.year}/${String(counter.nextSeq).padStart(4, "0")}`;
+function allocateOrderNumber(): Promise<string> {
+  return allocateDocumentNumber(
+    PurchasingSeqCounterModel,
+    { prefix: "PO", scope: "po", label: "PO" },
+  );
 }
 
 async function requireOrder(id: string): Promise<LeanOrder> {
@@ -304,7 +296,7 @@ async function priceHistory(keys: string[]): Promise<Map<string, VendorPriceOutD
           vendorName: "",
           lastPrice: l.unitPrice,
           lastOrderNumber: o.number,
-          lastDate: iso(o.approvedAt),
+          lastDate: isoOrNull(o.approvedAt),
           minPrice: l.unitPrice,
           orderCount: 1,
         });
@@ -549,7 +541,7 @@ export class PurchaseOrderService {
           .map(String),
       ),
     ]);
-    const ref = (oid: Types.ObjectId | null | undefined): ProjectRabUserRefOutDto | null =>
+    const ref = (oid: Types.ObjectId | null | undefined): UserRefLite | null =>
       oid ? { id: String(oid), name: names.get(String(oid)) ?? String(oid) } : null;
 
     let rabTotal = new Decimal(0);
@@ -617,10 +609,10 @@ export class PurchaseOrderService {
       estimatedCharges: estimatesOf(doc).charges,
       estimates: estimatesOut(doc),
       estimatedTotal: estimatesOf(doc).total,
-      rejectedAt: iso(doc.rejectedAt),
+      rejectedAt: isoOrNull(doc.rejectedAt),
       rejectedBy: ref(doc.rejectedBy),
       rejectReason: doc.rejectReason ?? "",
-      cancelledAt: iso(doc.cancelledAt),
+      cancelledAt: isoOrNull(doc.cancelledAt),
       cancelledBy: ref(doc.cancelledBy),
       cancelReason: doc.cancelReason ?? "",
       closedPartial: doc.closedPartial ?? false,
@@ -1390,13 +1382,13 @@ export class PurchaseOrderService {
         rabLabel: (scope ? budgets.get(scope)?.label : undefined) ?? null,
         expectedDate: d.expectedDate ?? null,
         createdBy: createdBy ? { id: createdBy, name: names.get(createdBy) ?? createdBy } : null,
-        createdAt: iso(d.createdAt),
-        submittedAt: iso(d.submittedAt),
+        createdAt: isoOrNull(d.createdAt),
+        submittedAt: isoOrNull(d.submittedAt),
         approver1: userRef(d.approver1Id),
         approver2: userRef(d.approver2Id),
         approvalLevel: d.status === "pending_approval" ? d.approvalLevel ?? null : null,
-        approved1At: iso(d.approved1At),
-        approvedAt: iso(d.approvedAt),
+        approved1At: isoOrNull(d.approved1At),
+        approvedAt: isoOrNull(d.approvedAt),
         receiptStatus: realizationStatus(
           d.lines.map((l) => ({ qty: l.qty, realized: realizedByLine.get(String(l._id)) })),
         ),
@@ -1407,10 +1399,6 @@ export class PurchaseOrderService {
 }
 
 export const purchaseOrderService = new PurchaseOrderService();
-
-function rupiah(digits: string): string {
-  return `Rp ${new Intl.NumberFormat("id-ID").format(Number(digits))}`;
-}
 
 function lineDetails(l: PurchaseOrderLineOutDto): string[] {
   const onRab = l.purchaseRabId !== null;
@@ -1462,14 +1450,14 @@ export async function exportPurchaseOrderPdf(
       ["Pengiriman", order.estimates.delivery],
       ["Lainnya", order.estimates.other],
     ] as const
-  ).flatMap(([label, amount]) => (amount ? [`${label} ${rupiah(amount)}`] : []));
+  ).flatMap(([label, amount]) => (amount ? [`${label} ${formatRpDigits(amount)}`] : []));
   const attachments = [
     ...(quotation
       ? [`Lampiran penawaran vendor: v${quotation.version} · ${quotation.originalFilename}`]
       : []),
     ...(estimateParts.length > 0
       ? [
-          `Estimasi biaya tambahan: ${estimateParts.join(", ")} (perkiraan total ${rupiah(order.estimatedTotal)})`,
+          `Estimasi biaya tambahan: ${estimateParts.join(", ")} (perkiraan total ${formatRpDigits(order.estimatedTotal)})`,
         ]
       : []),
   ];
@@ -1480,10 +1468,10 @@ export async function exportPurchaseOrderPdf(
     details: pending ? lineDetails(l) : [],
     qty: l.qty,
     uom: l.uomSymbol,
-    unitPrice: rupiah(l.unitPrice),
-    rabPrice: l.rabUnitPrice ? rupiah(l.rabUnitPrice) : "-",
+    unitPrice: formatRpDigits(l.unitPrice),
+    rabPrice: l.rabUnitPrice ? formatRpDigits(l.rabUnitPrice) : "-",
     aboveRab: l.overBudget,
-    amount: rupiah(l.amount),
+    amount: formatRpDigits(l.amount),
   }));
 
   let data: PoPdfData;
@@ -1526,12 +1514,12 @@ export async function exportPurchaseOrderPdf(
         ],
       },
       lines,
-      total: rupiah(order.total),
+      total: formatRpDigits(order.total),
       budget:
         new Decimal(order.rabTotal).gt(0)
           ? {
-              rabTotal: rupiah(order.rabTotal),
-              difference: `${diff.isNeg() ? "-" : ""}${rupiah(diff.abs().toFixed(0))}`,
+              rabTotal: formatRpDigits(order.rabTotal),
+              difference: `${diff.isNeg() ? "-" : ""}${formatRpDigits(diff.abs().toFixed(0))}`,
               over: diff.gt(0),
             }
           : null,
@@ -1568,7 +1556,7 @@ export async function exportPurchaseOrderPdf(
         ],
       },
       lines,
-      total: rupiah(order.total),
+      total: formatRpDigits(order.total),
       budget: null,
       notes: splitLines(order.notes),
       approvalLink: null,

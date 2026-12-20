@@ -5,12 +5,7 @@ import {
   type SCurvePeriod,
 } from "../dto/projectSchedule.dto";
 import { asRecord } from "./asRecord";
-import { parseYmdDate } from "./itemMaster";
-
-function optionalYmd(raw: unknown, field: string): string | null {
-  if (raw === undefined || raw === null || raw === "") return null;
-  return parseYmdDate(raw, field);
-}
+import { parseOptionalYmdDate } from "./fields";
 
 /** Both dates or neither; start on or before finish. */
 export function parseYmdPair(
@@ -18,8 +13,8 @@ export function parseYmdPair(
   finish: unknown,
   label: string,
 ): [string | null, string | null] {
-  const s = optionalYmd(start, `${label} start`);
-  const f = optionalYmd(finish, `${label} finish`);
+  const s = parseOptionalYmdDate(start, `${label} start`);
+  const f = parseOptionalYmdDate(finish, `${label} finish`);
   if ((s === null) !== (f === null)) {
     throw new Error(`${label}: set both start and finish, or neither`);
   }

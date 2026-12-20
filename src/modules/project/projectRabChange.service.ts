@@ -13,7 +13,6 @@ import type {
 import type {
   ProjectRabLineOutDto,
   ProjectRabMaterialChangeGroupOutDto,
-  ProjectRabUserRefOutDto,
 } from "../../dto/projectRab.dto";
 import {
   ProjectRabChangeRepo,
@@ -46,7 +45,7 @@ import {
   type LeanBoqDoc,
 } from "./projectRabChange.planner";
 import { assertProjectExists, shopDrawingItemLabel } from "./projectShared";
-import { userEmailsById, userRefsById } from "../auth";
+import { userEmailsById, type UserRefLite, userRefsById } from "../auth";
 import { logger } from "../../core/logger";
 import {
   assertAllLinesPriced,
@@ -1175,9 +1174,9 @@ export class ProjectRabChangeService {
 
   private toSummary(
     doc: LeanChange,
-    refs: Map<string, ProjectRabUserRefOutDto>,
+    refs: Map<string, UserRefLite>,
   ): ProjectRabChangeSummaryOutDto {
-    const userRef = (id: string | null): ProjectRabUserRefOutDto | null => {
+    const userRef = (id: string | null): UserRefLite | null => {
       if (!id) return null;
       return (
         refs.get(id) ?? {

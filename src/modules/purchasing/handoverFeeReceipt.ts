@@ -1,6 +1,7 @@
 import Decimal from "decimal.js";
 import { Types } from "mongoose";
 import { withTx } from "../../core/audit/context";
+import { allocateDocumentNumber } from "../../core/documentNumber";
 import { deleteFileIfExists, uploadFile } from "../../core/gridfs";
 import { PurchaseOrderRepo } from "../../models/purchaseOrder.model";
 import {
@@ -8,7 +9,6 @@ import {
   type PurchaseRealizationInterface,
 } from "../../models/purchaseRealization.model";
 import { PurchasingSeqCounterModel } from "../../models/seqCounter.model";
-import { numberingPeriod } from "../../utils/numbering";
 import { PURCHASING_BUCKET } from "./purchaseOrder.service";
 import { checkRealizationLines, sumRealized, type PoLineRef } from "./purchaseRealization.planner";
 import { assertRealizationNotPaid } from "./purchasePayment.service";
@@ -45,16 +45,11 @@ export type PostHandoverFeeReceiptsInDto = {
 
 type LeanRealization = PurchaseRealizationInterface & { _id: Types.ObjectId };
 
-async function allocateNumber(): Promise<string> {
-  const parts = numberingPeriod();
-  const scopeKey = `nr:${parts.scopeKey}`;
-  const counter = await PurchasingSeqCounterModel.findOneAndUpdate(
-    { scopeKey },
-    { $inc: { nextSeq: 1 }, $setOnInsert: { scopeKey } },
-    { upsert: true, returnDocument: "after" },
-  ).exec();
-  if (!counter || counter.nextSeq < 1) throw new Error("Failed to allocate nota number");
-  return `NR/${parts.roman}/${parts.year}/${String(counter.nextSeq).padStart(4, "0")}`;
+function allocateNumber(): Promise<string> {
+  return allocateDocumentNumber(
+    PurchasingSeqCounterModel,
+    { prefix: "NR", scope: "nr", label: "nota" },
+  );
 }
 
 /** Qty per PO line held by live (draft / posted) receipts. */

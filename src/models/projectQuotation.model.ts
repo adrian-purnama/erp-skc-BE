@@ -104,6 +104,22 @@ export type ProjectQuotationCharge = {
   enabled: boolean;
 };
 
+/** The won quotation a kerja tambah adds to: printed number, and the discount that was not copied. */
+export type ProjectQuotationMainRef = {
+  quotationNumber: string;
+  discountType: ProjectQuotationDiscountType;
+  discountValue: string;
+};
+
+const mainRefSchema = new Schema(
+  {
+    quotationNumber: { type: String, required: true, trim: true },
+    discountType: { type: String, required: true, enum: PROJECT_QUOTATION_DISCOUNT_TYPES },
+    discountValue: { type: String, required: true, default: "0" },
+  },
+  { _id: false },
+);
+
 const chargeSchema = new Schema(
   {
     key: { type: String, required: true, trim: true },
@@ -145,6 +161,8 @@ export interface ProjectQuotationInterface {
   customer: ProjectQuotationCustomerSnapshot;
   contact: ProjectQuotationContactSnapshot;
   lines: ProjectQuotationLine[];
+  /** Kerja tambah only: the main project's won quotation it adds to. */
+  mainQuotation?: ProjectQuotationMainRef | null;
   createdBy: Types.ObjectId;
   issuedAt?: Date;
   issuedBy?: Types.ObjectId;
@@ -266,6 +284,7 @@ const projectQuotationSchema = new Schema<ProjectQuotationInterface>(
     customer: { type: customerSchema, required: true },
     contact: { type: contactSchema, required: true },
     lines: { type: [lineSchema], required: true, default: [] },
+    mainQuotation: { type: mainRefSchema, required: false, default: null },
     createdBy: {
       type: Schema.Types.ObjectId,
       ref: "User",

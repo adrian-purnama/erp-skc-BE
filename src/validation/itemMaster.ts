@@ -22,32 +22,7 @@ import {
 import { UOM_MAX_DECIMALS } from "../modules/uom";
 import { formatDecimal, parsePositiveDecimal, parseQtyDecimal } from "../utils/decimal";
 import { asRecord } from "./asRecord";
-
-const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
-
-export function parseYmdDate(raw: unknown, field = "effectiveDate"): string {
-  if (typeof raw !== "string" || !raw.trim()) {
-    throw new Error(`${field} is required`);
-  }
-  const ymd = raw.trim();
-  if (!YMD_RE.test(ymd)) {
-    throw new Error(`${field} must be YYYY-MM-DD`);
-  }
-  const [y, m, d] = ymd.split("-").map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d));
-  if (
-    dt.getUTCFullYear() !== y ||
-    dt.getUTCMonth() !== m - 1 ||
-    dt.getUTCDate() !== d
-  ) {
-    throw new Error(`${field} is not a valid calendar date`);
-  }
-  return ymd;
-}
-
-export function todayYmdUtc(): string {
-  return new Date().toISOString().slice(0, 10);
-}
+import { parseYmdDate } from "./fields";
 
 /** Pure: max effectiveDate <= asOf among rows (PeopleSoft current-row rule). */
 export function pickTarifAsOf(
@@ -75,17 +50,6 @@ function parseNullableObjectId(
     throw new Error(`Invalid ${field}`);
   }
   return raw;
-}
-
-export function parseFolderCode(raw: unknown): string {
-  if (typeof raw !== "string" || !raw.trim()) {
-    throw new Error("code is required");
-  }
-  const code = raw.trim().toUpperCase();
-  if (!FOLDER_CODE_RE.test(code)) {
-    throw new Error("code must be uppercase alphanumeric");
-  }
-  return code;
 }
 
 /** Title Case each word (trim + collapse spaces). */

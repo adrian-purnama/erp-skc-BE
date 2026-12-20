@@ -1,6 +1,7 @@
 import Decimal from "decimal.js";
 import { Types } from "mongoose";
 import { withTx } from "../../core/audit/context";
+import { allocateDocumentNumber } from "../../core/documentNumber";
 import type {
   CreateProductionOrderInDto,
   CreateProductionReportInDto,
@@ -18,7 +19,6 @@ import type {
   ProductionStageProgressOutDto,
   UpdateProductionOrderInDto,
 } from "../../dto/production.dto";
-import type { ProjectRabUserRefOutDto } from "../../dto/projectRab.dto";
 import {
   ProductionOrderRepo,
   type ProductionOrderInterface,
@@ -49,14 +49,16 @@ import {
   getUserRef,
   listAssignableUsers,
   userEmailsById,
+  type UserRefLite,
 } from "../auth";
-import { jakartaYmdString } from "../../utils/time";
+import { isoOrNull, jakartaYmdString } from "../../utils/time";
 import { formatDecimal, percentOf } from "../../utils/decimal";
 import { labourItemIds, loadItemMeta } from "../itemMaster";
-import { numberingPeriod } from "../../utils/numbering";
 import {
+  findOpenRabChange,
   getProductionFileNames,
   getProjectRab,
+  assertSubProjectOpenForWork,
   getProjectRef,
   getProjectRefs,
   getShopDrawingFileNames,
@@ -68,7 +70,6 @@ import {
   loadRabUomPlan,
   loadShopDrawingSpecs,
   markProjectReleasedToProduction,
-  projectRabChangeService,
   type ProjectRefDto,
   rabLineKey,
   type ShopDrawingBoqSnapshot,
@@ -130,27 +131,17 @@ const ACTIVE_STATUSES: ProductionOrderStatus[] = ["released", "in_progress"];
 /** Draft plus active: PIC, dates and notes can still be amended. */
 const EDITABLE_STATUSES: ProductionOrderStatus[] = ["draft", ...ACTIVE_STATUSES];
 
-function iso(d: Date | null | undefined): string | null {
-  return d ? d.toISOString() : null;
-}
-
 function fileRefOut(f: FileRef | null): ProductionOrderFileRefOutDto | null {
   return f
     ? { fileId: String(f.id), version: f.version, originalFilename: f.originalFilename }
     : null;
 }
 
-async function allocateOrderNumber(): Promise<string> {
-  const parts = numberingPeriod();
-  const counter = await ProductionSeqCounterModel.findOneAndUpdate(
-    { scopeKey: `spk:${parts.scopeKey}` },
-    { $inc: { nextSeq: 1 }, $setOnInsert: { scopeKey: `spk:${parts.scopeKey}` } },
-    { upsert: true, returnDocument: "after" },
-  ).exec();
-  if (!counter || counter.nextSeq < 1) {
-    throw new Error("Failed to allocate SPK number");
-  }
-  return `SPK/${parts.roman}/${parts.year}/${String(counter.nextSeq).padStart(4, "0")}`;
+function allocateOrderNumber(): Promise<string> {
+  return allocateDocumentNumber(
+    ProductionSeqCounterModel,
+    { prefix: "SPK", scope: "spk", label: "SPK" },
+  );
 }
 
 /** Display name for a user: full name, else email. */
@@ -490,12 +481,13 @@ export class ProductionService {
     const [won, rab, change, states, labourByItem] = await Promise.all([
       getWonQuotationRef(projectId),
       getProjectRab(projectId),
-      projectRabChangeService.findOpenDraft(projectId),
+      findOpenRabChange(projectId),
       loadItemStates(projectId),
       projectLabourLines(projectId),
     ]);
 
     const result = evaluateReadiness({
+      quotationRequired: project.kind !== "sample",
       wonQuotation: won
         ? { revision: won.revision, quotationNumber: won.quotationNumber }
         : null,
@@ -522,7 +514,7 @@ export class ProductionService {
     return {
       projectId,
       ready: result.ready,
-      releasedAt: iso(project.productionReleasedAt),
+      releasedAt: isoOrNull(project.productionReleasedAt),
       releasedBy: releasedById
         ? { id: releasedById, name: names.get(releasedById) ?? releasedById }
         : null,
@@ -539,9 +531,10 @@ export class ProductionService {
     if (project.productionReleasedAt) {
       throw new Error("Project is already released to production");
     }
+    assertSubProjectOpenForWork(project);
     const readiness = await this.readiness(projectId);
     if (!readiness.ready) throw new ProductionNotReadyError(readiness);
-    await markProjectReleasedToProduction(projectId, userId);
+    await markProjectReleasedToProduction(project, userId);
     return this.readiness(projectId);
   }
 
@@ -626,7 +619,7 @@ export class ProductionService {
 
     return {
       projectId,
-      releasedAt: iso(project.productionReleasedAt),
+      releasedAt: isoOrNull(project.productionReleasedAt),
       items,
       totals: {
         makeQty: formatDecimal(totalMake),
@@ -767,7 +760,7 @@ export class ProductionService {
       .filter(Boolean)
       .map(String);
     const names = await userEmailsById(userIds);
-    const ref = (oid: Types.ObjectId | null | undefined): ProjectRabUserRefOutDto | null =>
+    const ref = (oid: Types.ObjectId | null | undefined): UserRefLite | null =>
       oid ? { id: String(oid), name: names.get(String(oid)) ?? String(oid) } : null;
 
     return {
@@ -778,7 +771,7 @@ export class ProductionService {
       releasedByName: order.releasedByName ?? "",
       completedBy: ref(order.completedBy),
       completeNote: order.completeNote ?? "",
-      cancelledAt: iso(order.cancelledAt),
+      cancelledAt: isoOrNull(order.cancelledAt),
       cancelledBy: ref(order.cancelledBy),
       cancelReason: order.cancelReason ?? "",
       makeQty,
@@ -804,9 +797,9 @@ export class ProductionService {
         reportDate: r.reportDate,
         notes: r.notes ?? "",
         reportedBy: ref(r.reportedBy),
-        createdAt: iso(r.createdAt),
+        createdAt: isoOrNull(r.createdAt),
         isVoided: r.isVoided === true,
-        voidedAt: iso(r.voidedAt),
+        voidedAt: isoOrNull(r.voidedAt),
         voidedBy: ref(r.voidedBy),
         voidReason: r.voidReason ?? "",
       })),
@@ -821,6 +814,7 @@ export class ProductionService {
     if (!project.productionReleasedAt) {
       throw new Error("Release the project to production before creating an SPK");
     }
+    assertSubProjectOpenForWork(project);
     const state = await itemStateFor(input.projectId, input.shopDrawingItemId);
     const makeQty = requireMakeQty(state);
     const lines = await itemLabourLines(input.projectId, input.shopDrawingItemId);
@@ -1005,6 +999,7 @@ export class ProductionService {
       throw new Error(`Cannot release: set the ${unset.join(", ")} first`);
     }
     const projectId = String(order.projectId);
+    assertSubProjectOpenForWork(await requireProject(projectId));
     const itemId = String(order.shopDrawingItemId);
     const state = await itemStateFor(projectId, itemId);
     const missing = [
@@ -1236,9 +1231,9 @@ export class ProductionService {
         picUserId: o.picUserId ? String(o.picUserId) : null,
         // Live name so a full name added later shows up; snapshot if the user is gone.
         pic: (o.picUserId && picNames.get(String(o.picUserId))) || o.pic || "",
-        createdAt: iso(o.createdAt),
-        releasedAt: iso(o.releasedAt),
-        completedAt: iso(o.completedAt),
+        createdAt: isoOrNull(o.createdAt),
+        releasedAt: isoOrNull(o.releasedAt),
+        completedAt: isoOrNull(o.completedAt),
       };
     });
   }

@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ItemTarifOutDto } from "../../dto/itemMaster.dto";
-import {
-  parseTarifs,
-  parseYmdDate,
-  pickTarifAsOf,
-} from "../../validation/itemMaster";
+import { parseYmdDate } from "../../validation/fields";
+import { parseTarifs, pickTarifAsOf } from "../../validation/itemMaster";
 
 function row(
   effectiveDate: string,

@@ -15,3 +15,4 @@ export {
   type UserRefDto,
   type UserRefLite,
 } from "./user.public";
+export { MIN_PASSWORD_LENGTH } from "../../validation/auth";

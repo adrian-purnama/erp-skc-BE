@@ -3,7 +3,13 @@ import { formatDecimal, parseQtyDecimal, percentOf } from "../../utils/decimal";
 import type { PurchaseCharge } from "../../models/charge.schema";
 import { rabMoney } from "./projectRab.planner";
 import { chargesByCategory, type ChargeCategory } from "../../utils/charges";
-import type { ProjectSummaryOutDto } from "../../dto/project.dto";
+import type { ProjectKind } from "../../models/project.model";
+import type {
+  ProjectMoneyOutDto,
+  ProjectRollupOutDto,
+  ProjectSummaryOutDto,
+} from "../../dto/project.dto";
+import type { SubProjectState } from "./projectSub.planner";
 
 /** A won / issued quotation with its money computed by the quotation module. */
 export type SummaryQuotation = {
@@ -45,6 +51,8 @@ export type SummaryInput = {
   deadlines: SummaryDeadline[];
   /** Project status: tender (`open`) deadlines come from the calendar. */
   status: string;
+  /** A sub-project has no tender: it is held to its planned finish from the start. */
+  kind?: ProjectKind;
   /** Project planned finish (YYYY-MM-DD), the deadline once won. */
   plannedFinishDate?: string | null;
   schedule?: SummarySchedule | null;
@@ -125,18 +133,19 @@ export function nextMilestone(
 
 /**
  * The deadline a project is held to:
- * - tender (`open`): its calendar deadlines (next upcoming, else the last past one);
+ * - tender (an `open` main project): its calendar deadlines (next upcoming, else the last past one);
  * - after that: the project's planned finish, else the latest SPK planned finish.
  * Past tender milestones stop counting once the project is won.
  */
 export function projectDeadline(input: {
   status: string;
+  kind?: ProjectKind;
   deadlines: SummaryDeadline[];
   plannedFinishDate?: string | null;
   orders: Array<{ plannedFinish?: string | null }>;
   now: Date;
 }): SummaryDeadline | null {
-  if (input.status === "open") return pickDeadline(input.deadlines, input.now);
+  if (input.status === "open" && (input.kind ?? "main") === "main") return pickDeadline(input.deadlines, input.now);
   if (input.plannedFinishDate) {
     return {
       at: new Date(`${input.plannedFinishDate}T23:59:59+07:00`),
@@ -181,6 +190,7 @@ export function buildProjectSummary(input: SummaryInput): ProjectSummaryOutDto {
   const milestone = nextMilestone(input.deadlines, input.now);
 
   return {
+    rollup: null,
     contractValue: totals ? totals.grandTotal : null,
     contractStatus: quotation
       ? quotation.status === "won"
@@ -200,5 +210,92 @@ export function buildProjectSummary(input: SummaryInput): ProjectSummaryOutDto {
     nextMilestone: milestone ? milestone.at.toISOString() : null,
     nextMilestoneTitle: milestone ? milestone.title : null,
     schedule: input.schedule ?? null,
+  };
+}
+
+/**
+ * Adds figures; null counts as "nothing", and stays null when all are.
+ * Plain Decimal: margins can be negative, which `parseQtyDecimal` refuses.
+ */
+function addMoney(values: Array<string | null>): string | null {
+  const known = values.filter((v): v is string => v !== null);
+  return known.length > 0
+    ? formatDecimal(known.reduce((acc, v) => acc.add(v), new Decimal(0)))
+    : null;
+}
+
+type OwnMoney = Pick<
+  ProjectSummaryOutDto,
+  "contractValue" | "contractStatus" | "plannedMargin" | "rabTotal" | "rabStatus" | "actualCost"
+>;
+
+/**
+ * A main project's money with its sub-projects. Won kerja tambah adds its
+ * contract, RAB cost and margin; a sample adds its locked RAB cost; a dropped
+ * one (or a sample without a locked RAB) only what was bought for it. Kerja tambah still waiting for the customer
+ * is reported apart. Null when no sub-project changes anything yet.
+ */
+export function buildProjectRollup(
+  main: OwnMoney & { projectNumber: string },
+  subs: Array<OwnMoney & { projectNumber: string; kind: "sample" | "extra"; state: SubProjectState }>,
+): ProjectRollupOutDto | null {
+  const missing =
+    main.contractValue !== null && main.plannedMargin === null ? [main.projectNumber] : [];
+  const rows: Record<"sample" | "extra", ProjectMoneyOutDto[]> = { sample: [], extra: [] };
+  const waiting: string[] = [];
+
+  for (const sub of subs) {
+    const bought = parseQtyDecimal(sub.actualCost).gt(0) ? sub.actualCost : null;
+    if (sub.state === "waiting") {
+      if (sub.contractValue !== null) waiting.push(sub.contractValue);
+      // Bought before its win was undone: money spent all the same.
+      if (bought !== null) {
+        rows.extra.push({ contractValue: null, budget: null, plannedMargin: "0", actualCost: bought });
+      }
+    } else if (sub.state === "won") {
+      if (sub.plannedMargin === null) missing.push(sub.projectNumber);
+      rows.extra.push({
+        contractValue: sub.contractValue,
+        budget: sub.rabTotal,
+        plannedMargin: sub.plannedMargin,
+        actualCost: sub.actualCost,
+      });
+    } else {
+      const planned =
+        sub.state === "sample" && sub.rabStatus === "locked" ? sub.rabTotal : null;
+      const cost = planned ?? bought;
+      if (cost === null) continue;
+      rows[sub.kind].push({
+        contractValue: null,
+        budget: cost,
+        plannedMargin: formatDecimal(new Decimal(cost).neg()),
+        actualCost: sub.actualCost,
+      });
+    }
+  }
+  if (rows.sample.length + rows.extra.length + waiting.length === 0) return null;
+
+  const merge = (list: ProjectMoneyOutDto[]): ProjectMoneyOutDto => ({
+    contractValue: addMoney(list.map((r) => r.contractValue)),
+    budget: addMoney(list.map((r) => r.budget)),
+    plannedMargin: list.some((r) => r.plannedMargin === null)
+      ? null
+      : addMoney(list.map((r) => r.plannedMargin)),
+    actualCost: formatDecimal(sum(list.map((r) => r.actualCost))),
+  });
+  const own: ProjectMoneyOutDto = {
+    contractValue: main.contractValue,
+    budget: main.rabTotal,
+    plannedMargin: main.plannedMargin,
+    actualCost: main.actualCost,
+  };
+  return {
+    total: merge([own, ...rows.extra, ...rows.sample]),
+    main: own,
+    extra: rows.extra.length > 0 ? merge(rows.extra) : null,
+    sample: rows.sample.length > 0 ? merge(rows.sample) : null,
+    waitingValue: addMoney(waiting),
+    waitingCount: waiting.length,
+    marginMissing: missing,
   };
 }
